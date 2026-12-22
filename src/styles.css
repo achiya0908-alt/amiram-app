@@ -142,3 +142,60 @@ h3{font-size:17px;font-weight:700}
 .tour-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .tour-actions .btn.primary { min-width: 128px; }
 @media (max-width: 420px) { .tour-character { width: 68px; height: 68px; } .tour-bubble { padding: 13px 14px 11px; } }
+
+/* --- NITE/AMIRNET-style exam interface --- */
+.nite{font-family:Arial,Helvetica,sans-serif}
+.nite-card{background:#fff;border:1px solid #cfd8dc;border-radius:6px;padding:22px;box-shadow:0 2px 10px rgba(0,0,0,.08);line-height:1.6}
+.nite-title{color:#123a5f;font-size:24px}
+.nite-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:15px}
+.nite-table th,.nite-table td{border:1px solid #cfd8dc;padding:8px 10px;text-align:left}
+.nite-table th{background:#e8f0f7;color:#123a5f}
+.nite-rules{padding-left:20px;line-height:1.7}
+.nite-ruler{display:flex;align-items:center;gap:6px;background:#123a5f;color:#fff;padding:10px 12px;border-radius:6px;flex-wrap:wrap}
+.ruler-seg{width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.55);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.ruler-seg.now{background:#f07d1a;border-color:#fff}
+.ruler-seg.past{background:#1e7a4f;border-color:#1e7a4f}
+.ruler-label{font-weight:700;margin-left:6px}
+.nite-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#e8f0f7;border:1px solid #cfd8dc;border-radius:6px;padding:8px 10px;flex-wrap:wrap}
+.nite-qnums{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.qnum{min-width:38px;height:38px;border-radius:6px;border:1.5px solid #90a4ae;background:#fff;font-weight:700;cursor:pointer;font-size:15px}
+.qnum.answered{background:#cfe8d8;border-color:#1e7a4f}
+.qnum.current{outline:3px solid #123a5f;text-decoration:underline}
+.qnum.flagged{border-color:#f07d1a;background:#ffe9d2}
+.pin-btn{border:1.5px solid #90a4ae;background:#fff;border-radius:6px;height:38px;padding:0 10px;cursor:pointer}
+.pin-btn.on{background:#ffe9d2;border-color:#f07d1a}
+.nite-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.nite-tools button{border:1.5px solid #90a4ae;background:#fff;border-radius:6px;padding:8px 10px;font-weight:600;cursor:pointer}
+.nite-clock{font-weight:900;font-size:20px;color:#123a5f;min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
+.nite-clock.low{color:#c0392b}
+.nite-instructions{background:#fffde7;border:1.5px solid #f0d48a;border-radius:6px;padding:14px 16px;line-height:1.6}
+.nite-progress{height:8px;background:#e0e7ec;border-radius:99px;overflow:hidden}
+.nite-progress i{display:block;height:100%;background:#1e7a4f;transition:width .3s}
+.nite-body{display:flex;flex-direction:column;gap:14px}
+.nite-passage{background:#fff;border:1px solid #cfd8dc;border-radius:6px;padding:18px;line-height:1.75;font-size:17px;max-height:52vh;overflow-y:auto}
+.passage-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e0e7ec;padding-bottom:10px;margin-bottom:10px;color:#123a5f}
+.para-num{color:#78909c;font-weight:700}
+.listen-btn{border:1.5px solid #90a4ae;background:#e8f0f7;border-radius:6px;padding:6px 10px;font-weight:600;cursor:pointer;margin-left:6px}
+.nite-question{background:#fff;border:1px solid #cfd8dc;border-radius:6px;padding:20px}
+.q-head{display:flex;justify-content:space-between;align-items:center;color:#123a5f}
+.q-text{font-size:19px;line-height:1.65;margin:12px 0 18px}
+.nite-options{display:flex;flex-direction:column;gap:10px}
+.nite-opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #cfd8dc;border-radius:6px;padding:13px 14px;cursor:pointer;font-size:17px;line-height:1.5;background:#fff}
+.nite-opt:hover{border-color:#123a5f}
+.nite-opt.sel{background:#e8f0f7;border-color:#123a5f;font-weight:600}
+.nite-opt input{margin-top:4px;width:18px;height:18px;accent-color:#123a5f}
+.opt-letter{color:#546e7a;font-weight:700}
+.nite-nav{display:flex;justify-content:space-between;margin-top:18px;gap:10px}
+.nite-nav button{border:1.5px solid #123a5f;background:#fff;color:#123a5f;border-radius:6px;padding:11px 18px;font-weight:700;cursor:pointer}
+.nite-nav button:disabled{opacity:.35;cursor:default}
+.nite-over{font-size:30px;font-weight:900;color:#123a5f;letter-spacing:.02em;margin:6px 0 0}
+.nite-big .q-text{font-size:24px}.nite-big .nite-opt{font-size:21px}.nite-big .nite-passage{font-size:21px}
+.nite-night{background:#16202a;border-radius:10px;padding:12px}
+.nite-night .nite-question,.nite-night .nite-passage,.nite-night .nite-opt{background:#1f2d3a;color:#eceff1;border-color:#37474f}
+.nite-night .q-head,.nite-night .passage-head{color:#b0bec5}
+.nite-night .nite-opt.sel{background:#2c4356;border-color:#f07d1a}
+@media(min-width:900px){
+  .nite-body.with-passage{flex-direction:row;align-items:flex-start}
+  .nite-body.with-passage .nite-passage{flex:1.15;max-height:72vh;position:sticky;top:10px}
+  .nite-body.with-passage .nite-question{flex:1}
+}

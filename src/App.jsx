@@ -26,7 +26,19 @@ function levelOf(score) {
   if (score >= 120) return 'מתקדמים ב׳';
   if (score >= 100) return 'מתקדמים א׳';
   if (score >= 85) return 'בסיסי';
-  return 'טרום־בסיסי';
+  if (score >= 70) return 'טרום־בסיסי ב׳';
+  return 'טרום־בסיסי א׳';
+}
+const TYPE_EN = { sc: 'Sentence Completion', rc: 'Reading Comprehension', restate: 'Restatement' };
+const SECTION_ORDER = ['sc', 'sc', 'rc', 'restate', 'restate', 'sc'];
+const INSTRUCTIONS = {
+  sc: 'Choose the word or phrase that best completes the sentence.',
+  rc: 'Read the text carefully and answer the questions that follow it.',
+  restate: 'Choose the sentence that is closest in meaning to the original sentence.',
+};
+function orderedSections(exam) {
+  const pool = [...exam.sections];
+  return SECTION_ORDER.map(t => { const i = pool.findIndex(x => x.type === t); return i >= 0 ? pool.splice(i, 1)[0] : pool.shift(); }).filter(Boolean);
 }
 
 export default function App() {
@@ -473,56 +485,177 @@ function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPla
 }
 
 function ExamRun({ exam, progress, persist, go }) {
-  const [sec, setSec] = useState(0); const [answers, setAnswers] = useState({}); const [left, setLeft] = useState(exam.sections[0].minutes * 60); const [done, setDone] = useState(null);
-  const section = exam.sections[sec];
-  useEffect(() => { setLeft(section.minutes * 60); }, [sec]); // eslint-disable-line
-  useEffect(() => {
-    if (done) return;
-    const t = setInterval(() => setLeft(l => { if (l <= 1) { clearInterval(t); next(); return 0; } return l - 1; }), 1000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line
-  }, [sec, done]);
-  const finish = () => {
+  const sections = useMemo(() => orderedSections(exam), [exam]);
+  const [phase, setPhase] = useState('intro'); // intro | run | done
+  const [sec, setSec] = useState(0);
+  const [qi, setQi] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [flags, setFlags] = useState({});
+  const [left, setLeft] = useState(sections[0].minutes * 60);
+  const [done, setDone] = useState(null);
+  const [showIns, setShowIns] = useState(false);
+  const [hideClock, setHideClock] = useState(false);
+  const [hideQs, setHideQs] = useState(false);
+  const [big, setBig] = useState(false);
+  const [night, setNight] = useState(false);
+  const [confirmNext, setConfirmNext] = useState(false);
+  const stateRef = useRef({});
+  stateRef.current = { sec, answers, phase };
+  const section = sections[sec];
+  const q = section.questions[qi];
+  const key = sec + '-' + qi;
+  const answeredInSection = section.questions.filter((_, i) => answers[sec + '-' + i] !== undefined).length;
+  const allAnswered = answeredInSection === section.questions.length;
+
+  const finish = (finalAnswers) => {
     let correct = 0; const byType = {};
-    exam.sections.forEach((s, si) => s.questions.forEach((q, qi) => {
+    sections.forEach((s, si) => s.questions.forEach((qq, i) => {
       byType[s.type] = byType[s.type] || { ok: 0, total: 0 }; byType[s.type].total++;
-      if (answers[si + '-' + qi] === q.answer) { correct++; byType[s.type].ok++; }
+      if (finalAnswers[si + '-' + i] === qq.answer) { correct++; byType[s.type].ok++; }
     }));
     const score = scoreExam(exam.level, correct);
     const attempt = { examId: exam.id, level: exam.level, correct, score, byType, at: Date.now() };
     const p = { ...progress, attempts: [...progress.attempts, attempt] };
     if (exam.placement) p.placement = attempt;
-    persist(p); setDone(attempt);
+    persist(p); setDone(attempt); setPhase('done');
   };
-  const next = () => { if (sec < exam.sections.length - 1) setSec(sec + 1); else finish(); };
-  if (done) return (
-    <main className="main center"><h1>{exam.placement ? 'תוצאת מבחן הרמה' : 'תוצאת המבחן'}</h1>
+  const advance = () => {
+    setConfirmNext(false); setShowIns(false); setHideQs(false);
+    if (sec < sections.length - 1) { setSec(sec + 1); setQi(0); setLeft(sections[sec + 1].minutes * 60); }
+    else finish(stateRef.current.answers);
+  };
+  useEffect(() => {
+    if (phase !== 'run') return;
+    const t = setInterval(() => setLeft(l => {
+      if (l <= 1) { clearInterval(t); setTimeout(advance, 0); return 0; }
+      return l - 1;
+    }), 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line
+  }, [phase, sec]);
+
+  const speak = text => { try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+  const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+
+  if (phase === 'intro') return (
+    <main className="main nite">
+      <button className="btn ghost" onClick={() => go('exams')}>→ חזרה למבחנים</button>
+      <div className="nite-card" dir="ltr">
+        <h1 className="nite-title">{exam.placement ? 'Level Test' : exam.title} — Instructions</h1>
+        <p>This practice test follows the AMIRNET structure published by NITE: six scored sections, 23 questions, 39 minutes. The real test also includes experimental sections and adapts the difficulty of each section to your performance.</p>
+        <table className="nite-table"><thead><tr><th>Section</th><th>Question type</th><th>Questions</th><th>Time</th></tr></thead>
+          <tbody>{sections.map((s, i) => <tr key={i}><td>{i + 1}</td><td>{TYPE_EN[s.type]}</td><td>{s.questions.length}</td><td>{s.minutes} min</td></tr>)}</tbody></table>
+        <ul className="nite-rules">
+          <li>Time is allotted separately for each section. Unused time does not carry over.</li>
+          <li>Within a section you may move freely between questions and change answers.</li>
+          <li>You may move to the next section early only after answering every question in the current section.</li>
+          <li>When time runs out, the next section begins automatically. You cannot return to a previous section.</li>
+          <li>Instructions are in English, as in the real test, and reading them counts toward the section time.</li>
+          <li>There is no penalty for guessing — answer every question.</li>
+        </ul>
+        <p dir="rtl" className="small">במבחן האמיתי יש גם פרקים ניסיוניים, והקושי מתאים את עצמו בין פרקים. כאן הרמה נבחרה מראש ({LEVELS[exam.level]}) והציון משוקלל לפיה. הציון 50–150, פטור מ־134.</p>
+        <button className="btn primary big" onClick={() => { setPhase('run'); setLeft(sections[0].minutes * 60); }}>Start Test ▶ התחל מבחן</button>
+      </div>
+    </main>
+  );
+
+  if (phase === 'done' && done) return (
+    <main className="main center">
+      <p className="nite-over" dir="ltr">Test Over</p>
+      <h1>{exam.placement ? 'תוצאת מבחן הרמה' : 'תוצאת המבחן'}</h1>
       <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות • רמה {LEVELS[exam.level]}</p>
-      <p className="small">הציון מושפע מרמת הקושי: אותן תשובות נכונות במבחן קשה שוות יותר. אין קנס על ניחוש — תמיד כדאי לענות. פטור מאנגלית מ־134.</p>
+      <p className="small">סולם 50–150: טרום־בסיסי א׳ 50–69 • טרום־בסיסי ב׳ 70–84 • בסיסי 85–99 • מתקדמים א׳ 100–119 • מתקדמים ב׳ 120–133 • פטור 134–150. הציון מושפע מרמת הקושי, ואין קנס על ניחוש.</p>
       {Object.entries(done.byType).map(([t, v]) => <div key={t} className="bar-row"><span>{TYPE_HE[t]}</span><div className="bar"><i style={{ width: (v.ok / v.total * 100) + '%' }} /></div><b>{v.ok}/{v.total}</b></div>)}
       <h2>סקירת תשובות</h2>
-      {exam.sections.map((s, si) => <section key={si}><h3>פרק {si + 1} — {TYPE_HE[s.type]}</h3>
-        {s.questions.map((q, qi) => <div key={qi} className="review" dir="ltr">
-          <p>{answers[si + '-' + qi] === q.answer ? '✅' : '❌'} {q.q}</p>
-          <p className="small">Correct: {q.options[q.answer]}</p>
-          <p className="small" dir="rtl">{q.explain}</p></div>)}
+      {sections.map((s, si) => <section key={si}><h3>פרק {si + 1} — {TYPE_HE[s.type]}</h3>
+        {s.questions.map((qq, i) => <div key={i} className="review" dir="ltr">
+          <p>{answers[si + '-' + i] === qq.answer ? '✅' : '❌'} {qq.q}</p>
+          <p className="small">Your answer: {answers[si + '-' + i] !== undefined ? qq.options[answers[si + '-' + i]] : '—'} • Correct: {qq.options[qq.answer]}</p>
+          <p className="small" dir="rtl">{qq.explain}</p></div>)}
       </section>)}
       <button className="btn primary big" onClick={() => go(exam.placement ? 'plan' : 'exams')}>{exam.placement ? 'לתוכנית הלימוד שלי 🗺️' : 'לרשימת המבחנים'}</button>
     </main>
   );
+
+  const filled = section.type === 'sc' && answers[key] !== undefined
+    ? q.q.replace('___', q.options[answers[key]]) : q.q;
+
   return (
-    <main className="main">
-      <div className="exam-head"><b>{exam.title} • פרק {sec + 1}/6 — {TYPE_HE[section.type]}</b>
-        <span className={'timer' + (left < 60 ? ' low' : '')}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
-      <p className="small">אי אפשר לחזור לפרק קודם. שאלה בלי תשובה = טעות, אז נחש אם צריך.</p>
-      {section.passage && <article className="passage" dir="ltr">{section.passage}</article>}
-      {section.questions.map((q, qi) => (
-        <div key={qi} className="q" dir="ltr"><p><b>{qi + 1}.</b> {q.q}</p>
-          {q.options.map((o, oi) => <button key={oi} className={'opt en' + (answers[sec + '-' + qi] === oi ? ' sel' : '')}
-            onClick={() => setAnswers({ ...answers, [sec + '-' + qi]: oi })}>{String.fromCharCode(65 + oi)}. {o}</button>)}
+    <main className={'main nite' + (big ? ' nite-big' : '') + (night ? ' nite-night' : '')}>
+      <div className="nite-ruler" dir="ltr" aria-label="Section progress">
+        {sections.map((s, i) => <span key={i} className={'ruler-seg' + (i === sec ? ' now' : i < sec ? ' past' : '')}>{i + 1}</span>)}
+        <span className="ruler-label">Section {sec + 1} of {sections.length} • {TYPE_EN[section.type]}</span>
+      </div>
+      <div className="nite-toolbar" dir="ltr">
+        <div className="nite-qnums">
+          {section.questions.map((_, i) => (
+            <button key={i} onClick={() => setQi(i)}
+              className={'qnum' + (i === qi ? ' current' : '') + (answers[sec + '-' + i] !== undefined ? ' answered' : '') + (flags[sec + '-' + i] ? ' flagged' : '')}
+              aria-label={`Question ${i + 1}`}>{i + 1}{flags[sec + '-' + i] ? '📌' : ''}</button>
+          ))}
+          <button className={'pin-btn' + (flags[key] ? ' on' : '')} title="Flag question" onClick={() => setFlags({ ...flags, [key]: !flags[key] })}>📌</button>
         </div>
-      ))}
-      <button className="btn primary big" onClick={next}>{sec < 5 ? 'לפרק הבא ←' : 'סיום מבחן'}</button>
+        <div className="nite-tools">
+          <button onClick={() => setShowIns(!showIns)}>{showIns ? 'Hide Instructions' : 'Show Instructions'}</button>
+          <button onClick={() => setBig(!big)} title="Enlarge text">A+</button>
+          <button onClick={() => setNight(!night)} title="Night mode">🌙</button>
+          <span className={'nite-clock' + (left < 60 ? ' low' : '')}>{hideClock ? '--:--' : mmss}</span>
+          <button onClick={() => setHideClock(!hideClock)} title={hideClock ? 'Show clock' : 'Hide clock'}>{hideClock ? '👁️' : '🙈'}</button>
+        </div>
+      </div>
+      {showIns && <div className="nite-instructions" dir="ltr"><b>{TYPE_EN[section.type]}</b><p>{INSTRUCTIONS[section.type]}</p><p className="small">The clock keeps running while you read the instructions.</p></div>}
+      <div className="nite-progress"><i style={{ width: (answeredInSection / section.questions.length * 100) + '%' }} /></div>
+      <p className="small" dir="rtl">פרק {sec + 1}/6 — {TYPE_HE[section.type]} • ענית על {answeredInSection}/{section.questions.length} • אי אפשר לחזור לפרק קודם, ובתוך הפרק אפשר לשנות תשובות.</p>
+
+      <div className={'nite-body' + (section.passage ? ' with-passage' : '')} dir="ltr">
+        {section.passage && (
+          <article className="nite-passage">
+            <div className="passage-head"><b>Reading Comprehension Text</b>
+              <span><button className="listen-btn" onClick={() => speak(section.passage)} title="Listen to the text">▶ Listen</button>
+              <button className="listen-btn" onClick={() => setHideQs(!hideQs)}>{hideQs ? 'Show Questions' : 'Hide Questions'}</button></span></div>
+            {section.passage.split(/(?<=[.!?])\s+(?=[A-Z])/).reduce((acc, sent) => {
+              const last = acc[acc.length - 1];
+              if (!last || last.join(' ').length > 420) acc.push([sent]); else last.push(sent);
+              return acc;
+            }, []).map((para, i) => <p key={i}><span className="para-num">({i + 1})</span> {para.join(' ')}</p>)}
+          </article>
+        )}
+        {!hideQs && (
+          <section className="nite-question">
+            <div className="q-head"><b>Question {qi + 1}</b>
+              <button className="listen-btn" onClick={() => speak(filled + '. ' + q.options.join('. '))} title="Listen">▶</button></div>
+            <p className="q-text">{filled}</p>
+            <div className="nite-options" role="radiogroup">
+              {q.options.map((o, oi) => (
+                <label key={oi} className={'nite-opt' + (answers[key] === oi ? ' sel' : '')}>
+                  <input type="radio" name={key} checked={answers[key] === oi}
+                    onChange={() => setAnswers({ ...answers, [key]: oi })} />
+                  <span className="opt-letter">({oi + 1})</span><span>{o}</span>
+                </label>
+              ))}
+            </div>
+            <div className="nite-nav">
+              <button disabled={qi === 0} onClick={() => setQi(qi - 1)}>◀ Previous</button>
+              <button disabled={qi === section.questions.length - 1} onClick={() => setQi(qi + 1)}>Next ▶</button>
+            </div>
+          </section>
+        )}
+      </div>
+
+      {!allAnswered && <p className="warn" dir="rtl">כדי לעבור לפרק הבא לפני תום הזמן צריך לענות על כל השאלות בפרק (נותרו {section.questions.length - answeredInSection}). אם אינך יודע — נחש, אין קנס.</p>}
+      <button className="btn primary big" disabled={!allAnswered} style={!allAnswered ? { opacity: .45 } : {}}
+        onClick={() => setConfirmNext(true)} dir="ltr">
+        {sec < sections.length - 1 ? 'Next Section ▶' : 'Finish Test'}
+      </button>
+      {confirmNext && (
+        <div className="modal"><div className="modal-box" dir="ltr">
+          <b>{sec < sections.length - 1 ? 'Move to the next section?' : 'Finish the test?'}</b>
+          <p>You will not be able to return to this section. Unused time does not carry over.</p>
+          <p dir="rtl" className="small">אי אפשר לחזור לפרק הזה, והזמן שנותר לא עובר הלאה.</p>
+          <button className="btn primary big" onClick={advance}>{sec < sections.length - 1 ? 'Yes, Next Section' : 'Yes, Finish'}</button>
+          <button className="btn ghost big" onClick={() => setConfirmNext(false)}>Cancel — stay here</button>
+        </div></div>
+      )}
     </main>
   );
 }
