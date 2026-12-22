@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { WORDS } from './data/words.js';
 import { EXAMS } from './data/exams.js';
+import { listeningSections } from './data/listening.js';
 
 // Admin code is stored only as a SHA-256 hash (never in plain text).
 const ADMIN_HASH = '293d4ceaa26d3090954717b5e4d0bd402cbfc2ce388bae3412875d228016f210';
 const LEVELS = { easy: 'קל', medium: 'בינוני', hard: 'קשה' };
-const TYPE_HE = { sc: 'השלמת משפטים', rc: 'הבנת הנקרא', restate: 'ניסוח מחדש' };
+const TYPE_HE = { sc: 'השלמת משפטים', rc: 'הבנת הנקרא', restate: 'ניסוח מחדש', listen: 'הרצאה/שיחה + שאלות 🎧', listenCont: 'השלמת קטע שמע 🎧' };
 
 async function sha256(s) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -35,17 +36,23 @@ function levelOf(score) {
   if (score >= 70) return 'טרום־בסיסי ב׳';
   return 'טרום־בסיסי א׳';
 }
-const TYPE_EN = { sc: 'Sentence Completion', rc: 'Reading Comprehension', restate: 'Restatement' };
+const TYPE_EN = { sc: 'Sentence Completion', rc: 'Reading Comprehension', restate: 'Restatement', listen: 'Lecture/Conversation + Questions (experimental)', listenCont: 'Listening Text Continuation (experimental)' };
 const SECTION_ORDER = ['sc', 'sc', 'rc', 'restate', 'restate', 'sc'];
 const INSTRUCTIONS = {
   sc: 'Choose the word or phrase that best completes the sentence.',
   rc: 'Read the text carefully and answer the questions that follow it.',
   restate: 'Choose the sentence that is closest in meaning to the original sentence.',
+  listen: 'You will hear a recording that is about 30, 60 or 90 seconds in length, followed by one or two questions about what you heard. For each question, choose the most appropriate answer based on the recording. Please put your headphones on. Click ▶ to start the recording. There is no limit on the number of times you can listen, but the section time includes listening and answering.',
+  listenCont: 'You will hear a recording that is about 20 seconds in length. The recording ends with a tone before the last sentence is complete. Choose the word or words which continue the recording most appropriately. Please put your headphones on. Click ▶ to start the recording. There is no limit on the number of times you can listen, but the section time includes listening and answering.',
 };
 function orderedSections(exam) {
   const pool = [...exam.sections];
-  return SECTION_ORDER.map(t => { const i = pool.findIndex(x => x.type === t); return i >= 0 ? pool.splice(i, 1)[0] : pool.shift(); }).filter(Boolean);
+  const core = SECTION_ORDER.map(t => { const i = pool.findIndex(x => x.type === t); return i >= 0 ? pool.splice(i, 1)[0] : pool.shift(); }).filter(Boolean);
+  if (!exam.listening) return core;
+  const variant = Math.max(0, parseInt(String(exam.id).split('-').pop(), 10) - 1) || 0;
+  return [...core, ...listeningSections(exam.level, variant)];
 }
+const isListeningType = t => t === 'listen' || t === 'listenCont';
 
 export default function App() {
   const [splash, setSplash] = useState(true);
@@ -98,8 +105,8 @@ export default function App() {
   const fullAccess = !!(user && (user.admin || user.subscribed));
   const isSample = exam => EXAMS.filter(e => e.level === exam.level)[0]?.id === exam.id;
   // Optional level test: never forced. Anyone can start it from the top button whenever they want.
-  const startPlacement = () => {
-    window.__exam = { ...EXAMS.find(e => e.level === 'medium'), placement: true, title: 'מבחן רמה' };
+  const startPlacement = (listening = false) => {
+    window.__exam = { ...EXAMS.find(e => e.level === 'medium'), placement: true, title: 'מבחן רמה', listening: !!listening };
     setScreen('exam');
   };
 
@@ -116,7 +123,7 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="logo" dir="ltr" onClick={() => user && setScreen('home')}>AMIRAM</div>
-        {user ? <div className="top-actions">{screen !== 'exam' && <button className="btn orange level-btn" onClick={startPlacement} title="מבחן רמה — רשות, לא חובה">🎯 מבחן רמה</button>}<span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
+        {user ? <div className="top-actions">{screen !== 'exam' && <button className="btn orange level-btn" onClick={() => startPlacement()} title="מבחן רמה — רשות, לא חובה">🎯 מבחן רמה</button>}<span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
           : <span className="who">הכנה למבחן אמיר״ם</span>}
       </header>
       {msg && <div className="toast" onClick={() => setMsg('')}>{msg}</div>}
@@ -137,7 +144,7 @@ export default function App() {
               <span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב מתי שרוצים` : 'רשות בלבד — לא חובה. עשה אותו מתי שתרצה כדי לקבל תוכנית לימוד אישית.'}</span>
             </div>
             <div className="level-banner-actions">
-              <button className="btn orange" onClick={startPlacement}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
+              <button className="btn orange" onClick={() => startPlacement()}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
               {progress.placement && <button className="btn ghost" onClick={() => setScreen('plan')}>🗺️ תוכנית לימוד</button>}
             </div>
           </div>
@@ -160,7 +167,7 @@ export default function App() {
       )}
       {user && screen === 'words' && <Words progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
       {user && screen === 'cards' && <Cards progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
-      {user && screen === 'exams' && <ExamList fullAccess={fullAccess} isAdmin={!!user.admin} isSample={isSample} progress={progress} go={setScreen} start={e => { window.__exam = e; setScreen('exam'); }} startPlacement={startPlacement} />}
+      {user && screen === 'exams' && <ExamList fullAccess={fullAccess} isAdmin={!!user.admin} isSample={isSample} progress={progress} go={setScreen} start={(e, listening) => { window.__exam = { ...e, listening: !!listening }; setScreen('exam'); }} startPlacement={startPlacement} />}
       {user && screen === 'exam' && <ExamRun exam={window.__exam} progress={progress} persist={persistProgress} go={setScreen} />}
       {user && screen === 'plan' && <Plan progress={progress} go={setScreen} back={() => setScreen('home')} startPlacement={startPlacement} />}
       {user && screen === 'pricing' && <Pricing user={user} back={() => setScreen('home')} setMsg={setMsg} />}
@@ -179,7 +186,7 @@ const TOUR_STEPS = [
   { target: 'words', title: '📚 תרגול מילים', text: 'מילה באנגלית וארבעה פירושים בעברית. בחר את הפירוש הנכון, שמע את ההגייה וראה דוגמה במשפט.' },
   { target: 'words', title: '🔁 חזרה על טעויות', text: 'כל מילה שטעית בה נשמרת, ובתרגול המילים יש לשונית ״טעויות״ לחזרה ממוקדת עד שהיא נכנסת לראש.' },
   { target: 'cards', title: '🃏 כרטיסיות', text: 'רואה מילה, מנסה להיזכר בפירוש ולוחץ להפיכה. סמן ״ידעתי״ או ״עוד לא יודע״ והאפליקציה עוקבת אחרי ההתקדמות.' },
-  { target: 'exams', title: '📝 מבחנים', text: 'מבחנים מלאים בתבנית מאל״ו: 6 פרקים, 23 שאלות, 39 דקות, ברמות קל, בינוני וקשה — עם הסברים בעברית לכל תשובה.' },
+  { target: 'exams', title: '📝 מבחנים', text: 'מבחנים מלאים בתבנית מאל״ו: 6 פרקים, 23 שאלות, 39 דקות, ברמות קל, בינוני וקשה. אפשר לבחור מבחן עם פרקי שמיעה כמו בפיילוט, או בלי — עם הסברים בעברית לכל תשובה.' },
   { target: 'stats', title: '🏆 ציונים והתקדמות', text: 'כאן רואים כמה מילים כבר ידועות, כמה מבחנים עשית ומה ציון הרמה שלך. הציון הוא בין 50 ל־150, ופטור מאנגלית מקבלים מ־134.' },
   { target: 'plan', title: '🗺️ תוכנית לימוד', text: 'אחרי מבחן הרמה, התוכנית מסדרת לך מה לחזק קודם — מילים, סוגי שאלות ומבחנים — לפי החולשות שלך. בהצלחה! 🎓' },
 ];
@@ -466,11 +473,22 @@ function Cards({ progress, persist, back }) {
 }
 
 function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPlacement }) {
+  const [listening, setListening] = useState(() => load('amiram_listening_choice', false));
+  const choose = v => { setListening(v); save('amiram_listening_choice', v); };
   return (
     <main className="main"><button className="btn ghost" onClick={() => go('home')}>→ חזרה</button><h1>מבחנים בתבנית מאל״ו</h1>
-      <p className="small">6 פרקים • 23 שאלות • 39 דקות • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). {isAdmin ? 'מנהל: כל המבחנים פתוחים חופשי 👑' : fullAccess ? 'מנוי: כל המבחנים פתוחים.' : 'חינם: מבחן רמה + מבחן דוגמה בכל רמה.'}</p>
+      <p className="small">{listening ? '8 פרקים • 23 שאלות ליבה + 9 שאלות שמיעה • 50 דקות' : '6 פרקים • 23 שאלות • 39 דקות'} • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). {isAdmin ? 'מנהל: כל המבחנים פתוחים חופשי 👑' : fullAccess ? 'מנוי: כל המבחנים פתוחים.' : 'חינם: מבחן רמה + מבחן דוגמה בכל רמה.'}</p>
+      <div className="listen-choice" role="group" aria-label="בחירת שמיעה">
+        <button type="button" className={'listen-opt' + (!listening ? ' on' : '')} aria-pressed={!listening} onClick={() => choose(false)}>
+          <b>🔇 בלי שמיעה</b><span>המבחן הרגיל: 6 פרקים, 39 דקות</span>
+        </button>
+        <button type="button" className={'listen-opt' + (listening ? ' on' : '')} aria-pressed={listening} onClick={() => choose(true)}>
+          <b>🎧 עם שמיעה</b><span>כמו בפיילוט: + הרצאה/שיחה (7 דק׳) והשלמת קטע שמע (4 דק׳)</span>
+        </button>
+      </div>
+      {listening && <p className="small">🎧 שים אוזניות. פרקי השמיעה הם פרקי פיילוט כמו במאל״ו: תשובות נכונות יכולות להוסיף עד 2 נקודות לציון, ותשובה שגויה לא מורידה. אפשר להאזין לכל קטע כמה פעמים שרוצים, אבל זמן ההאזנה נכלל בזמן הפרק.</p>}
       <div className="exam-card highlight"><b>🎯 מבחן רמה</b><span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב` : 'רשות בלבד — בדיקת רמה + תוכנית לימוד אישית'}</span>
-        <button className="btn orange" onClick={startPlacement}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
+        <button className="btn orange" onClick={() => startPlacement(listening)}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
         {progress.placement && <button className="btn ghost" onClick={() => go('plan')}>🗺️ תוכנית לימוד</button>}</div>
       {['easy', 'medium', 'hard'].map(level => (
         <section key={level}><h2>רמה {LEVELS[level]}</h2>
@@ -481,7 +499,7 @@ function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPla
               <b>{locked ? '🔒 ' : ''}{e.title}</b>
               <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : fullAccess ? 'פתוח לך ✓' : 'למנויים'}</span>
               {locked ? <button className="btn orange" onClick={() => go('pricing')}>פתח במנוי</button>
-                : <button className="btn primary" onClick={() => start(e)}>התחל מבחן</button>}
+                : <button className="btn primary" onClick={() => start(e, listening)}>התחל מבחן{listening ? ' 🎧' : ''}</button>}
             </div>;
           })}
         </section>
@@ -514,18 +532,26 @@ function ExamRun({ exam, progress, persist, go }) {
   const allAnswered = answeredInSection === section.questions.length;
 
   const finish = (finalAnswers) => {
-    let correct = 0; const byType = {};
+    let correct = 0, listeningCorrect = 0, listeningTotal = 0; const byType = {};
     sections.forEach((s, si) => s.questions.forEach((qq, i) => {
       byType[s.type] = byType[s.type] || { ok: 0, total: 0 }; byType[s.type].total++;
-      if (finalAnswers[si + '-' + i] === qq.answer) { correct++; byType[s.type].ok++; }
+      const ok = finalAnswers[si + '-' + i] === qq.answer;
+      if (ok) byType[s.type].ok++;
+      if (isListeningType(s.type)) { listeningTotal++; if (ok) listeningCorrect++; }
+      else if (ok) correct++;
     }));
-    const score = scoreExam(exam.level, correct);
-    const attempt = { examId: exam.id, level: exam.level, correct, score, byType, at: Date.now() };
+    // NITE experimental sections: correct answers can raise the score by
+    // one or two points; an incorrect answer does not lower it.
+    const listeningBonus = listeningTotal ? Math.round(2 * listeningCorrect / listeningTotal) : 0;
+    const score = Math.min(150, scoreExam(exam.level, correct) + listeningBonus);
+    const attempt = { examId: exam.id, level: exam.level, correct, score, byType, at: Date.now(),
+      listening: !!exam.listening, listeningCorrect, listeningTotal, listeningBonus };
     const p = { ...progress, attempts: [...progress.attempts, attempt] };
     if (exam.placement) p.placement = attempt;
     persist(p); setDone(attempt); setPhase('done');
   };
   const advance = () => {
+    try { speechSynthesis.cancel(); } catch {}
     setConfirmNext(false); setShowIns(false); setHideQs(false);
     if (sec < sections.length - 1) { setSec(sec + 1); setQi(0); setLeft(sections[sec + 1].minutes * 60); }
     else finish(stateRef.current.answers);
@@ -541,6 +567,9 @@ function ExamRun({ exam, progress, persist, go }) {
   }, [phase, sec]);
 
   const speak = text => { try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+  useEffect(() => () => { try { speechSynthesis.cancel(); } catch {} }, []);
+  const totalQuestions = sections.reduce((n, s) => n + s.questions.length, 0);
+  const totalMinutes = sections.reduce((n, s) => n + s.minutes, 0);
   const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
   if (phase === 'intro') return (
@@ -548,7 +577,7 @@ function ExamRun({ exam, progress, persist, go }) {
       <button className="btn ghost" onClick={() => go('exams')}>→ חזרה למבחנים</button>
       <div className="nite-card" dir="ltr">
         <h1 className="nite-title">{exam.placement ? 'Level Test' : exam.title} — Instructions</h1>
-        <p>This practice test follows the AMIRNET structure published by NITE: six scored sections, 23 questions, 39 minutes. The real test also includes experimental sections and adapts the difficulty of each section to your performance.</p>
+        <p>This practice test follows the AMIRNET structure published by NITE: six scored sections, 23 questions, 39 minutes{exam.listening ? ', plus two experimental listening sections (9 questions, 11 minutes), as in the pilot' : ''}. The real test also adapts the difficulty of each section to your performance.</p>
         <table className="nite-table"><thead><tr><th>Section</th><th>Question type</th><th>Questions</th><th>Time</th></tr></thead>
           <tbody>{sections.map((s, i) => <tr key={i}><td>{i + 1}</td><td>{TYPE_EN[s.type]}</td><td>{s.questions.length}</td><td>{s.minutes} min</td></tr>)}</tbody></table>
         <ul className="nite-rules">
@@ -558,8 +587,10 @@ function ExamRun({ exam, progress, persist, go }) {
           <li>When time runs out, the next section begins automatically. You cannot return to a previous section.</li>
           <li>Instructions are in English, as in the real test, and reading them counts toward the section time.</li>
           <li>There is no penalty for guessing — answer every question.</li>
+          {exam.listening && <li>Listening sections: put your headphones on and click ▶ to start each recording. You may listen as many times as you wish, but listening time is included in the section time. The questions are written, not recorded.</li>}
+          {exam.listening && <li>As in the real test, correct answers in the experimental listening sections can raise your score by up to two points; an incorrect answer will not lower it.</li>}
         </ul>
-        <p dir="rtl" className="small">במבחן האמיתי יש גם פרקים ניסיוניים, והקושי מתאים את עצמו בין פרקים. כאן הרמה נבחרה מראש ({LEVELS[exam.level]}) והציון משוקלל לפיה. הציון 50–150, פטור מ־134.</p>
+        <p dir="rtl" className="small">{exam.listening ? 'בחרת מבחן עם שמיעה 🎧 — שים אוזניות. שני פרקי השמיעה בסוף הם כמו בפיילוט של מאל״ו, ותשובות נכונות בהם יכולות להוסיף עד 2 נקודות. ' : 'במבחן האמיתי יש גם פרקים ניסיוניים. '}הקושי מתאים את עצמו בין פרקים במבחן האמיתי; כאן הרמה נבחרה מראש ({LEVELS[exam.level]}) והציון משוקלל לפיה. הציון 50–150, פטור מ־134. סך הכול {totalQuestions} שאלות ב־{totalMinutes} דקות.</p>
         <button className="btn primary big" onClick={() => { setPhase('run'); setLeft(sections[0].minutes * 60); }}>Start Test ▶ התחל מבחן</button>
       </div>
     </main>
@@ -569,15 +600,20 @@ function ExamRun({ exam, progress, persist, go }) {
     <main className="main center">
       <p className="nite-over" dir="ltr">Test Over</p>
       <h1>{exam.placement ? 'תוצאת מבחן הרמה' : 'תוצאת המבחן'}</h1>
-      <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות • רמה {LEVELS[exam.level]}</p>
-      <p className="small">סולם 50–150: טרום־בסיסי א׳ 50–69 • טרום־בסיסי ב׳ 70–84 • בסיסי 85–99 • מתקדמים א׳ 100–119 • מתקדמים ב׳ 120–133 • פטור 134–150. מבחן מושלם (23/23) = 150 בכל רמה. בציון חלקי, אותה כמות תשובות נכונות שווה יותר במבחן קשה יותר, ואין קנס על ניחוש.</p>
+      <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות בליבה{done.listeningTotal ? ` • 🎧 שמיעה ${done.listeningCorrect}/${done.listeningTotal} (בונוס +${done.listeningBonus})` : ''} • רמה {LEVELS[exam.level]}</p>
+      <p className="small">סולם 50–150: טרום־בסיסי א׳ 50–69 • טרום־בסיסי ב׳ 70–84 • בסיסי 85–99 • מתקדמים א׳ 100–119 • מתקדמים ב׳ 120–133 • פטור 134–150. מבחן מושלם (23/23) = 150 בכל רמה. בציון חלקי, אותה כמות תשובות נכונות שווה יותר במבחן קשה יותר, ואין קנס על ניחוש.{done.listeningTotal ? ' פרקי השמיעה הם פיילוט: תשובות נכונות הוסיפו עד 2 נקודות, ותשובה שגויה לא הורידה.' : ''}</p>
       {Object.entries(done.byType).map(([t, v]) => <div key={t} className="bar-row"><span>{TYPE_HE[t]}</span><div className="bar"><i style={{ width: (v.ok / v.total * 100) + '%' }} /></div><b>{v.ok}/{v.total}</b></div>)}
       <h2>סקירת תשובות</h2>
       {sections.map((s, si) => <section key={si}><h3>פרק {si + 1} — {TYPE_HE[s.type]}</h3>
         {s.questions.map((qq, i) => <div key={i} className="review" dir="ltr">
           <p>{answers[si + '-' + i] === qq.answer ? '✅' : '❌'} {qq.q}</p>
           <p className="small">Your answer: {answers[si + '-' + i] !== undefined ? qq.options[answers[si + '-' + i]] : '—'} • Correct: {qq.options[qq.answer]}</p>
-          <p className="small" dir="rtl">{qq.explain}</p></div>)}
+          <p className="small" dir="rtl">{qq.explain}</p>
+          {isListeningType(s.type) && s.clips?.[qq.clip] && <details className="transcript"><summary>Transcript — תמליל הקטע</summary>
+            <p className="small"><b>{s.clips[qq.clip].c}</b></p>
+            {s.clips[qq.clip].lines.map(([, text], li) => <p key={li} className="small">{text}</p>)}
+          </details>}
+        </div>)}
       </section>)}
       <button className="btn primary big" onClick={() => go(exam.placement ? 'plan' : 'exams')}>{exam.placement ? 'לתוכנית הלימוד שלי 🗺️' : 'לרשימת המבחנים'}</button>
     </main>
@@ -611,9 +647,14 @@ function ExamRun({ exam, progress, persist, go }) {
       </div>
       {showIns && <div className="nite-instructions" dir="ltr"><b>{TYPE_EN[section.type]}</b><p>{INSTRUCTIONS[section.type]}</p><p className="small">The clock keeps running while you read the instructions.</p></div>}
       <div className="nite-progress"><i style={{ width: (answeredInSection / section.questions.length * 100) + '%' }} /></div>
-      <p className="small" dir="rtl">פרק {sec + 1}/6 — {TYPE_HE[section.type]} • ענית על {answeredInSection}/{section.questions.length} • אי אפשר לחזור לפרק קודם, ובתוך הפרק אפשר לשנות תשובות.</p>
+      <p className="small" dir="rtl">פרק {sec + 1}/{sections.length} — {TYPE_HE[section.type]} • ענית על {answeredInSection}/{section.questions.length} • אי אפשר לחזור לפרק קודם, ובתוך הפרק אפשר לשנות תשובות.</p>
 
-      <div className={'nite-body' + (section.passage ? ' with-passage' : '')} dir="ltr">
+      <div className={'nite-body' + ((section.passage || section.clips) ? ' with-passage' : '')} dir="ltr">
+        {section.clips && q && (
+          <ListeningPanel key={sec + '-' + q.clip} clip={section.clips[q.clip]}
+            clipIndex={q.clip} totalClips={section.clips.length}
+            hideQs={hideQs} setHideQs={setHideQs} />
+        )}
         {section.passage && (
           <article className="nite-passage">
             <div className="passage-head"><b>Reading Comprehension Text</b>
@@ -666,10 +707,82 @@ function ExamRun({ exam, progress, persist, go }) {
   );
 }
 
+// Listening panel modeled on the NITE pilot interface: context sentence and
+// illustration on the left, a play button, and a progress bar under the
+// illustration. The recording may be replayed without limit; the section
+// clock keeps running. Audio is the browser's text-to-speech, with a
+// different pitch per speaker; a tone marks the cut-off in continuation
+// clips, as in the real test.
+function ListeningPanel({ clip, clipIndex, totalClips, hideQs, setHideQs }) {
+  const [state, setState] = useState('idle'); // idle | playing | paused | done
+  const [elapsed, setElapsed] = useState(0);
+  const timerRef = useRef(null);
+  const words = clip.lines.reduce((n, [, t]) => n + t.split(/\s+/).length, 0);
+  const estSeconds = Math.max(8, Math.round(words / 2.35)); // ~140 wpm at rate .95
+  const stopTimer = () => { clearInterval(timerRef.current); timerRef.current = null; };
+  const startTimer = () => {
+    stopTimer();
+    timerRef.current = setInterval(() => setElapsed(e => Math.min(estSeconds, e + 0.25)), 250);
+  };
+  useEffect(() => () => { stopTimer(); try { speechSynthesis.cancel(); } catch {} }, []);
+  const beep = () => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.frequency.value = 880; gain.gain.value = 0.12;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.4);
+    } catch {}
+  };
+  const play = () => {
+    try {
+      speechSynthesis.cancel();
+      const voices = speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+      const female = voices.find(v => /female|zira|samantha|google us english/i.test(v.name)) || voices[0];
+      const male = voices.find(v => /male|david|daniel|alex/i.test(v.name) && v !== female) || voices.find(v => v !== female) || female;
+      setElapsed(0); setState('playing'); startTimer();
+      clip.lines.forEach(([speaker, text], i) => {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US'; u.rate = 0.95;
+        u.voice = speaker ? male : female;
+        u.pitch = speaker ? 0.85 : 1.1;
+        if (i === clip.lines.length - 1) u.onend = () => {
+          stopTimer(); setElapsed(estSeconds); setState('done');
+          if (clip.continuation) beep();
+        };
+        speechSynthesis.speak(u);
+      });
+    } catch { setState('idle'); stopTimer(); }
+  };
+  const togglePause = () => {
+    try {
+      if (state === 'playing') { speechSynthesis.pause(); stopTimer(); setState('paused'); }
+      else if (state === 'paused') { speechSynthesis.resume(); startTimer(); setState('playing'); }
+    } catch {}
+  };
+  const pct = Math.min(100, elapsed / estSeconds * 100);
+  return (
+    <article className="nite-passage listen-panel">
+      <div className="passage-head"><b>🎧 Recording {clipIndex + 1} of {totalClips}</b>
+        <button className="listen-btn" onClick={() => setHideQs(!hideQs)}>{hideQs ? 'Show Questions' : 'Hide Questions'}</button></div>
+      <p className="listen-context"><b>{clip.c}</b></p>
+      <div className="listen-illustration" aria-hidden="true">{clip.icon || '🎧'}</div>
+      <div className="listen-progress" aria-hidden="true"><i style={{ width: pct + '%' }} /></div>
+      <p className="small listen-meta">About {estSeconds} seconds • {state === 'playing' ? 'Playing…' : state === 'paused' ? 'Paused' : state === 'done' ? 'Finished — you may listen again' : 'Put your headphones on, then click ▶'}</p>
+      <div className="listen-controls">
+        <button className="btn primary" onClick={play} aria-label="Play recording">{state === 'done' ? '↻ Listen again' : '▶ Play'}</button>
+        {(state === 'playing' || state === 'paused') &&
+          <button className="btn ghost" onClick={togglePause}>{state === 'playing' ? '⏸ Pause' : '▶ Resume'}</button>}
+      </div>
+      <p className="small" dir="rtl">אפשר להאזין כמה פעמים שרוצים, אבל זמן ההאזנה נכלל בזמן הפרק. השאלות כתובות, לא מוקלטות.</p>
+    </article>
+  );
+}
+
 function Plan({ progress, go, back, startPlacement }) {
   if (!progress.placement) return <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תוכנית לימוד</h1>
     <p>עוד לא עשית מבחן רמה — הוא רשות בלבד, לא חובה. אם תעשה אותו, אבנה לך תוכנית לפי החולשות. בינתיים אפשר לתרגל מילים ומבחנים כרגיל.</p>
-    <button className="btn orange big" onClick={startPlacement}>🎯 עשה מבחן רמה</button>
+    <button className="btn orange big" onClick={() => startPlacement()}>🎯 עשה מבחן רמה</button>
     <button className="btn ghost big" onClick={back}>חזרה למסך הראשי</button></main>;
   const p = progress.placement;
   const rows = Object.entries(p.byType).map(([t, v]) => ({ t, pct: Math.round(v.ok / v.total * 100) })).sort((a, b) => a.pct - b.pct);
@@ -686,7 +799,7 @@ function Plan({ progress, go, back, startPlacement }) {
         <li>עשה 3 מבחנים ברמה {LEVELS[p.level]} <button className="btn small-btn" onClick={() => go('exams')}>למבחנים</button></li>
         <li>חזור על הטעויות במילים ({progress.mistakes.length}) <button className="btn small-btn" onClick={() => go('cards')}>לכרטיסיות</button></li>
       </ol>
-      <button className="btn ghost big" onClick={startPlacement}>🎯 עשה מבחן רמה שוב</button>
+      <button className="btn ghost big" onClick={() => startPlacement()}>🎯 עשה מבחן רמה שוב</button>
     </main>
   );
 }

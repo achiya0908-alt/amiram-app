@@ -199,3 +199,21 @@ h3{font-size:17px;font-weight:700}
   .nite-body.with-passage .nite-passage{flex:1.15;max-height:72vh;position:sticky;top:10px}
   .nite-body.with-passage .nite-question{flex:1}
 }
+
+/* Listening choice + pilot listening panel */
+.listen-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.listen-opt{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:right;background:#fff;border:2px solid #ead9bd;border-radius:18px;padding:14px 16px;cursor:pointer;font-family:inherit;color:#3b2a1a;transition:border-color .15s,background .15s}
+.listen-opt b{font-size:17px}
+.listen-opt span{color:#8a6d4f;font-size:13.5px;line-height:1.45}
+.listen-opt.on{border-color:#1e7a4f;background:#e6f4ea;box-shadow:0 4px 16px rgba(30,122,79,.15)}
+.listen-panel{text-align:center}
+.listen-context{font-size:17px;color:#123a5f;margin:6px 0 2px}
+.listen-illustration{font-size:84px;line-height:1.25;padding:10px 0 4px}
+.listen-progress{height:10px;background:#e0e7ec;border-radius:99px;overflow:hidden;margin:10px 0 6px}
+.listen-progress i{display:block;height:100%;background:linear-gradient(90deg,#f07d1a,#1e7a4f);transition:width .25s linear}
+.listen-meta{margin:4px 0 10px}
+.listen-controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
+.transcript{margin-top:8px;border-top:1px dashed #ead9bd;padding-top:8px}
+.transcript summary{cursor:pointer;font-weight:700;color:#1e7a4f}
+.nite-night .listen-context{color:#b0bec5}
+@media(max-width:420px){.listen-choice{grid-template-columns:1fr}.listen-illustration{font-size:64px}}
