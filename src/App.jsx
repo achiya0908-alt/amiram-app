@@ -1,0 +1,470 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { WORDS } from './data/words.js';
+import { EXAMS } from './data/exams.js';
+
+// Admin code is stored only as a SHA-256 hash (never in plain text).
+const ADMIN_HASH = '293d4ceaa26d3090954717b5e4d0bd402cbfc2ce388bae3412875d228016f210';
+const LEVELS = { easy: 'קל', medium: 'בינוני', hard: 'קשה' };
+const TYPE_HE = { sc: 'השלמת משפטים', rc: 'הבנת הנקרא', restate: 'ניסוח מחדש' };
+
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const shuffle = a => [...a].sort(() => Math.random() - 0.5);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+function scoreExam(level, correct, total = 23) {
+  const base = { easy: [50, 124], medium: [62, 140], hard: [74, 150] }[level] || [62, 140];
+  return Math.round(base[0] + (base[1] - base[0]) * Math.pow(correct / total, 1.15));
+}
+function levelOf(score) {
+  if (score >= 134) return 'פטור מאנגלית 🎓';
+  if (score >= 120) return 'מתקדמים ב׳';
+  if (score >= 100) return 'מתקדמים א׳';
+  if (score >= 85) return 'בסיסי';
+  return 'טרום־בסיסי';
+}
+
+export default function App() {
+  const [splash, setSplash] = useState(true);
+  const [screen, setScreen] = useState('gate'); // gate|login|signup|home|words|cards|exams|exam|results|plan|pricing|admin
+  const [user, setUser] = useState(() => load('amiram_session', null)); // {email,name,guest,admin,subscribed}
+  const [progress, setProgress] = useState({ known: [], mistakes: [], attempts: [], placement: null });
+  const [msg, setMsg] = useState('');
+  const [showFingerprint, setShowFingerprint] = useState(false);
+  const [offerFingerprint, setOfferFingerprint] = useState(false);
+
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 2400); return () => clearTimeout(t); }, []);
+  useEffect(() => {
+    if (user) {
+      setScreen('home');
+      setProgress(user.guest ? (JSON.parse(sessionStorage.getItem('amiram_guest_progress') || 'null') || progress) : load('amiram_progress_' + user.email, { known: [], mistakes: [], attempts: [], placement: null }));
+    } else if (load('amiram_passkey', null)) {
+      setShowFingerprint(true);
+    }
+    // eslint-disable-next-line
+  }, []);
+
+  const persistProgress = p => {
+    setProgress(p);
+    if (!user) return;
+    if (user.guest) sessionStorage.setItem('amiram_guest_progress', JSON.stringify(p));
+    else save('amiram_progress_' + user.email, p);
+  };
+  const loginAs = u => {
+    setUser(u);
+    if (!u.guest) save('amiram_session', u);
+    setProgress(u.guest ? { known: [], mistakes: [], attempts: [], placement: null } : load('amiram_progress_' + u.email, { known: [], mistakes: [], attempts: [], placement: null }));
+    setScreen('home'); setShowFingerprint(false);
+    if (!u.guest && !u.admin && window.PublicKeyCredential && !load('amiram_passkey', null)) setOfferFingerprint(true);
+  };
+  const logout = () => {
+    localStorage.removeItem('amiram_session'); sessionStorage.removeItem('amiram_guest_progress');
+    setUser(null); setScreen('gate');
+    if (load('amiram_passkey', null)) setShowFingerprint(true);
+  };
+  const fullAccess = user && (user.admin || user.subscribed);
+  const isSample = exam => EXAMS.filter(e => e.level === exam.level)[0]?.id === exam.id;
+
+  if (splash) return (
+    <div className="splash">
+      <div className="bubbles">{[...'AMIRAM'].map((c, i) => <span key={i} className="bubble" style={{ animationDelay: (i * 0.18) + 's' }}>{c}</span>)}</div>
+      <div className="splash-sub">הכנה למבחן אמיר״ם</div>
+    </div>
+  );
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="logo" onClick={() => user && setScreen('home')}>AMIRAM</div>
+        {user ? <div className="top-actions"><span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
+          : <span className="who">הכנה למבחן אמיר״ם</span>}
+      </header>
+      {msg && <div className="toast" onClick={() => setMsg('')}>{msg}</div>}
+      {showFingerprint && !user && <FingerprintModal onClose={() => setShowFingerprint(false)} onDone={loginAs} setMsg={setMsg} />}
+      {offerFingerprint && user && <FingerprintSetup user={user} onClose={() => setOfferFingerprint(false)} setMsg={setMsg} />}
+
+      {!user && screen === 'gate' && <Gate go={setScreen} loginAs={loginAs} onFingerprint={() => setShowFingerprint(true)} />}
+      {!user && screen === 'login' && <Login go={setScreen} loginAs={loginAs} onFingerprint={() => setShowFingerprint(true)} />}
+      {!user && screen === 'signup' && <Signup go={setScreen} loginAs={loginAs} />}
+
+      {user && screen === 'home' && (
+        <main className="main">
+          <h1>שלום{user.name ? ' ' + user.name : ''} 👋</h1>
+          {user.guest && <p className="warn">אתה כאורח — ההתקדמות לא נשמרת ותימחק בסגירת האפליקציה. כדי לשמור, הירשם או התחבר.</p>}
+          <div className="stats">
+            <div><b>{progress.known.length}/{WORDS.length}</b><span>מילים ידועות</span></div>
+            <div><b>{progress.attempts.length}</b><span>מבחנים</span></div>
+            <div><b>{progress.placement ? progress.placement.score : '—'}</b><span>ציון פתיחה</span></div>
+          </div>
+          {!progress.placement && <button className="btn primary big" onClick={() => setScreen('exams')}>🎯 התחל מבחן פתיחה לבדיקת רמה</button>}
+          <div className="grid">
+            <button className="card-btn" onClick={() => setScreen('words')}>📚<span>תרגול מילים</span></button>
+            <button className="card-btn" onClick={() => setScreen('cards')}>🃏<span>כרטיסיות</span></button>
+            <button className="card-btn" onClick={() => setScreen('exams')}>📝<span>מבחנים</span></button>
+            <button className="card-btn" onClick={() => setScreen('plan')}>🗺️<span>תוכנית לימוד</span></button>
+          </div>
+          {!fullAccess && <button className="btn orange big" onClick={() => setScreen('pricing')}>⭐ פתח את כל המבחנים במנוי</button>}
+          {user.admin && <button className="btn ghost big" onClick={() => setScreen('admin')}>🛠️ פאנל מנהל</button>}
+        </main>
+      )}
+      {user && screen === 'words' && <Words progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
+      {user && screen === 'cards' && <Cards progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
+      {user && screen === 'exams' && <ExamList fullAccess={fullAccess} isSample={isSample} progress={progress} go={setScreen} start={e => { window.__exam = e; setScreen('exam'); }} />}
+      {user && screen === 'exam' && <ExamRun exam={window.__exam} progress={progress} persist={persistProgress} go={setScreen} />}
+      {user && screen === 'plan' && <Plan progress={progress} go={setScreen} back={() => setScreen('home')} />}
+      {user && screen === 'pricing' && <Pricing user={user} back={() => setScreen('home')} setMsg={setMsg} />}
+      {user && screen === 'admin' && user.admin && <Admin back={() => setScreen('home')} setMsg={setMsg} />}
+    </div>
+  );
+}
+
+function Gate({ go, loginAs, onFingerprint }) {
+  const timer = useRef(null); const [pin, setPin] = useState(null); const [hold, setHold] = useState(0);
+  const startHold = () => {
+    const t0 = Date.now();
+    timer.current = setInterval(() => { const p = Math.min(100, (Date.now() - t0) / 30); setHold(p); if (p >= 100) { clearInterval(timer.current); setPin(''); } }, 50);
+  };
+  const endHold = () => { clearInterval(timer.current); setHold(0); };
+  const tryPin = async v => {
+    if ((await sha256(v)) === ADMIN_HASH) loginAs({ email: 'admin', name: 'מנהל', admin: true, subscribed: true });
+    else { setPin(null); alert('קוד שגוי'); }
+  };
+  return (
+    <main className="main gate">
+      <div className="gate-logo">AMIRAM</div>
+      <p className="gate-sub">הכנה למבחן אמיר״ם — מילים, מבחנים בתבנית מאל״ו ותוכנית לימוד אישית</p>
+      <button className="btn primary big hold" onPointerDown={startHold} onPointerUp={endHold} onPointerLeave={endHold}
+        onClick={() => { if (hold < 100) go('login'); }}>
+        התחברות{hold > 0 && <span className="hold-bar" style={{ width: hold + '%' }} />}
+      </button>
+      <button className="btn orange big" onClick={() => go('signup')}>הרשמה</button>
+      <button className="btn ghost big" onClick={() => loginAs({ email: 'guest', name: '', guest: true })}>כניסה כאורח</button>
+      <p className="small">אורח: ההתקדמות לא נשמרת ונמחקת בסגירת האפליקציה.</p>
+      {load('amiram_passkey', null) && <button className="btn ghost big" onClick={onFingerprint}>👆 התחברות מהירה בטביעת אצבע</button>}
+      {pin !== null && (
+        <div className="modal"><div className="modal-box">
+          <button className="x" onClick={() => setPin(null)}>✕</button>
+          <h2>כניסת מנהל</h2>
+          <div className="pin-dots">{'•'.repeat(pin.length) || 'הזן קוד'}</div>
+          <div className="pin-pad">
+            {[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map((d, i) => (
+              <button key={i} disabled={d === ''} onClick={() => {
+                if (d === '⌫') setPin(pin.slice(0, -1));
+                else { const v = pin + d; setPin(v); if (v.length >= 8) tryPin(v); }
+              }}>{d}</button>
+            ))}
+          </div>
+          <button className="btn primary" onClick={() => tryPin(pin)}>כניסה</button>
+        </div></div>
+      )}
+    </main>
+  );
+}
+
+function Login({ go, loginAs, onFingerprint }) {
+  const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState('');
+  const submit = async e => {
+    e.preventDefault();
+    const users = load('amiram_users', []);
+    const u = users.find(x => x.email === email.trim().toLowerCase());
+    if (!u || u.pw !== await sha256(pw)) return setErr('מייל או סיסמה שגויים');
+    loginAs({ email: u.email, name: u.name, subscribed: !!u.subscribed });
+  };
+  return (
+    <main className="main"><h1>התחברות</h1>
+      <form onSubmit={submit} className="form">
+        <label>מייל<input type="email" required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></label>
+        <label>סיסמה<input type="password" required value={pw} onChange={e => setPw(e.target.value)} /></label>
+        {err && <p className="err">{err}</p>}
+        <button className="btn primary big">התחבר</button>
+      </form>
+      <button className="btn ghost big" onClick={onFingerprint}>👆 התחברות מהירה בטביעת אצבע</button>
+      <p className="small">אין חשבון? <a href="#" onClick={e => { e.preventDefault(); go('signup'); }}>הירשם</a> • <a href="#" onClick={e => { e.preventDefault(); go('gate'); }}>חזרה</a></p>
+    </main>
+  );
+}
+
+function Signup({ go, loginAs }) {
+  const [f, setF] = useState({ name: '', email: '', phone: '', pw: '' }); const [err, setErr] = useState('');
+  const submit = async e => {
+    e.preventDefault();
+    const email = f.email.trim().toLowerCase();
+    const users = load('amiram_users', []);
+    if (users.some(x => x.email === email)) return setErr('המייל כבר רשום — התחבר');
+    if (f.pw.length < 6) return setErr('סיסמה קצרה מדי (לפחות 6 תווים)');
+    const u = { name: f.name.trim(), email, phone: f.phone.trim(), pw: await sha256(f.pw), subscribed: false, created: Date.now() };
+    save('amiram_users', [...users, u]);
+    loginAs({ email, name: u.name, subscribed: false });
+  };
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  return (
+    <main className="main"><h1>הרשמה</h1>
+      <form onSubmit={submit} className="form">
+        <label>שם<input required value={f.name} onChange={set('name')} /></label>
+        <label>מייל<input type="email" required value={f.email} onChange={set('email')} dir="ltr" /></label>
+        <label>טלפון נייד<input type="tel" value={f.phone} onChange={set('phone')} dir="ltr" placeholder="05x-xxxxxxx" /></label>
+        <label>סיסמה<input type="password" required value={f.pw} onChange={set('pw')} /></label>
+        {err && <p className="err">{err}</p>}
+        <button className="btn primary big">הירשם והתחל</button>
+      </form>
+      <p className="small">שליחת קוד אימות במייל תחובר בהמשך עם ספק מייל; כרגע החשבון נוצר מיד במכשיר זה.</p>
+      <p className="small">כבר רשום? <a href="#" onClick={e => { e.preventDefault(); go('login'); }}>התחבר</a></p>
+    </main>
+  );
+}
+
+async function passkeyRegister(user) {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rp: { name: 'AMIRAM', id: location.hostname },
+    user: { id: new TextEncoder().encode(user.email), name: user.email, displayName: user.name || user.email },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    timeout: 60000,
+  }});
+  save('amiram_passkey', { id: b64u(cred.rawId), email: user.email, name: user.name, subscribed: !!user.subscribed });
+}
+function FingerprintSetup({ user, onClose, setMsg }) {
+  return (
+    <div className="modal"><div className="modal-box">
+      <button className="x" onClick={onClose}>✕</button>
+      <div className="fp-icon">👆</div><h2>הפעל התחברות בטביעת אצבע</h2>
+      <p>שים אצבע על הקורא פעם אחת, ומהפעם הבאה ההתחברות תהיה מהירה בטביעת אצבע.</p>
+      <button className="btn primary big" onClick={async () => {
+        try { await passkeyRegister(user); setMsg('טביעת האצבע הופעלה ✅'); onClose(); }
+        catch (e) { setMsg('לא הופעל: ' + (e.name || e.message)); onClose(); }
+      }}>הפעל טביעת אצבע</button>
+      <button className="btn ghost big" onClick={onClose}>לא עכשיו</button>
+    </div></div>
+  );
+}
+function FingerprintModal({ onClose, onDone, setMsg }) {
+  const [err, setErr] = useState('');
+  const attempt = async () => {
+    const pk = load('amiram_passkey', null);
+    if (!pk) return setErr('טביעת אצבע עוד לא הופעלה במכשיר זה. התחבר פעם אחת עם מייל וסיסמה והפעל אותה.');
+    try {
+      await navigator.credentials.get({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        allowCredentials: [{ type: 'public-key', id: fromB64u(pk.id) }],
+        userVerification: 'required', timeout: 60000, rpId: location.hostname,
+      }});
+      const users = load('amiram_users', []);
+      const u = users.find(x => x.email === pk.email);
+      onDone({ email: pk.email, name: pk.name, subscribed: u ? !!u.subscribed : !!pk.subscribed });
+    } catch (e) { setErr('טביעת האצבע לא אושרה (' + (e.name || 'שגיאה') + '). נסה שוב או התחבר עם סיסמה.'); }
+  };
+  useEffect(() => { attempt(); /* eslint-disable-next-line */ }, []);
+  return (
+    <div className="modal"><div className="modal-box">
+      <button className="x" onClick={onClose}>✕</button>
+      <div className="fp-icon">👆</div><h2>התחברות מהירה</h2>
+      <p>שים אצבע על קורא טביעת האצבע</p>
+      {err && <p className="err">{err}</p>}
+      <button className="btn primary big" onClick={attempt}>נסה שוב</button>
+      <button className="btn ghost big" onClick={onClose}>התחברות רגילה עם סיסמה</button>
+    </div></div>
+  );
+}
+
+function Words({ progress, persist, back }) {
+  const [mode, setMode] = useState('mixed'); const [idx, setIdx] = useState(0); const [picked, setPicked] = useState(null); const [seed, setSeed] = useState(0);
+  const pool = useMemo(() => {
+    let p = WORDS;
+    if (mode === 'mistakes') p = WORDS.filter(w => progress.mistakes.includes(w.en));
+    if (mode === 'new') p = WORDS.filter(w => !progress.known.includes(w.en));
+    return shuffle(p.length ? p : WORDS);
+    // eslint-disable-next-line
+  }, [mode, seed]);
+  const w = pool[idx % pool.length];
+  const options = useMemo(() => shuffle([w, ...shuffle(WORDS.filter(x => x.en !== w.en)).slice(0, 3)]), [w]);
+  const pick = o => {
+    if (picked) return; setPicked(o.en);
+    const known = new Set(progress.known), mistakes = new Set(progress.mistakes);
+    if (o.en === w.en) { known.add(w.en); mistakes.delete(w.en); } else { mistakes.add(w.en); known.delete(w.en); }
+    persist({ ...progress, known: [...known], mistakes: [...mistakes] });
+  };
+  return (
+    <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תרגול מילים</h1>
+      <div className="tabs">{[['mixed', 'מעורב'], ['mistakes', `טעויות (${progress.mistakes.length})`], ['new', 'מילים חדשות']].map(([m, t]) =>
+        <button key={m} className={mode === m ? 'tab on' : 'tab'} onClick={() => { setMode(m); setIdx(0); setPicked(null); setSeed(seed + 1); }}>{t}</button>)}</div>
+      <div className="word-card">
+        <div className="word-en" dir="ltr">{w.en} <button className="speak" onClick={() => { const u = new SpeechSynthesisUtterance(w.en); u.lang = 'en-US'; speechSynthesis.speak(u); }}>🔊</button></div>
+        <div className="options">
+          {options.map(o => <button key={o.en} disabled={!!picked}
+            className={'opt' + (picked ? (o.en === w.en ? ' right' : picked === o.en ? ' wrong' : '') : '')}
+            onClick={() => pick(o)}>{o.he}</button>)}
+        </div>
+        {picked && <><p className="example" dir="ltr">{w.ex}</p>
+          <button className="btn primary big" onClick={() => { setPicked(null); setIdx(idx + 1); }}>המילה הבאה ←</button></>}
+      </div>
+      <p className="small">ידועות: {progress.known.length}/{WORDS.length} • לטיפול: {progress.mistakes.length}</p>
+    </main>
+  );
+}
+
+function Cards({ progress, persist, back }) {
+  const [idx, setIdx] = useState(0); const [flip, setFlip] = useState(false);
+  const pool = useMemo(() => shuffle(WORDS), []);
+  const w = pool[idx % pool.length];
+  const mark = known => {
+    const k = new Set(progress.known), m = new Set(progress.mistakes);
+    if (known) { k.add(w.en); m.delete(w.en); } else { m.add(w.en); }
+    persist({ ...progress, known: [...k], mistakes: [...m] });
+    setFlip(false); setIdx(idx + 1);
+  };
+  return (
+    <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>כרטיסיות</h1>
+      <div className="flash" onClick={() => setFlip(!flip)}>
+        {!flip ? <div className="word-en" dir="ltr">{w.en}</div> : <><div className="flash-he">{w.he}</div><p className="example" dir="ltr">{w.ex}</p></>}
+        <span className="small">לחץ להפיכה</span>
+      </div>
+      <div className="row"><button className="btn orange big" onClick={() => mark(false)}>עוד לא יודע</button>
+      <button className="btn primary big" onClick={() => mark(true)}>ידעתי ✓</button></div>
+    </main>
+  );
+}
+
+function ExamList({ fullAccess, isSample, progress, go, start }) {
+  return (
+    <main className="main"><button className="btn ghost" onClick={() => go('home')}>→ חזרה</button><h1>מבחנים בתבנית מאל״ו</h1>
+      <p className="small">6 פרקים • 23 שאלות • 39 דקות • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). חינם: מבחן פתיחה + מבחן דוגמה בכל רמה.</p>
+      {!progress.placement && <div className="exam-card highlight"><b>🎯 מבחן פתיחה</b><span>בדיקת רמה + תוכנית לימוד אישית</span>
+        <button className="btn primary" onClick={() => start({ ...EXAMS.find(e => e.level === 'medium'), placement: true, title: 'מבחן פתיחה' })}>התחל</button></div>}
+      {['easy', 'medium', 'hard'].map(level => (
+        <section key={level}><h2>רמה {LEVELS[level]}</h2>
+          {EXAMS.filter(e => e.level === level).map(e => {
+            const locked = !fullAccess && !isSample(e);
+            const att = progress.attempts.filter(a => a.examId === e.id);
+            return <div key={e.id} className="exam-card">
+              <b>{locked ? '🔒 ' : ''}{e.title}</b>
+              <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : 'למנויים'}</span>
+              {locked ? <button className="btn orange" onClick={() => go('pricing')}>פתח במנוי</button>
+                : <button className="btn primary" onClick={() => start(e)}>התחל מבחן</button>}
+            </div>;
+          })}
+        </section>
+      ))}
+    </main>
+  );
+}
+
+function ExamRun({ exam, progress, persist, go }) {
+  const [sec, setSec] = useState(0); const [answers, setAnswers] = useState({}); const [left, setLeft] = useState(exam.sections[0].minutes * 60); const [done, setDone] = useState(null);
+  const section = exam.sections[sec];
+  useEffect(() => { setLeft(section.minutes * 60); }, [sec]); // eslint-disable-line
+  useEffect(() => {
+    if (done) return;
+    const t = setInterval(() => setLeft(l => { if (l <= 1) { clearInterval(t); next(); return 0; } return l - 1; }), 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line
+  }, [sec, done]);
+  const finish = () => {
+    let correct = 0; const byType = {};
+    exam.sections.forEach((s, si) => s.questions.forEach((q, qi) => {
+      byType[s.type] = byType[s.type] || { ok: 0, total: 0 }; byType[s.type].total++;
+      if (answers[si + '-' + qi] === q.answer) { correct++; byType[s.type].ok++; }
+    }));
+    const score = scoreExam(exam.level, correct);
+    const attempt = { examId: exam.id, level: exam.level, correct, score, byType, at: Date.now() };
+    const p = { ...progress, attempts: [...progress.attempts, attempt] };
+    if (exam.placement) p.placement = attempt;
+    persist(p); setDone(attempt);
+  };
+  const next = () => { if (sec < exam.sections.length - 1) setSec(sec + 1); else finish(); };
+  if (done) return (
+    <main className="main center"><h1>{exam.placement ? 'תוצאת מבחן הפתיחה' : 'תוצאת המבחן'}</h1>
+      <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות • רמה {LEVELS[exam.level]}</p>
+      <p className="small">הציון מושפע מרמת הקושי: אותן תשובות נכונות במבחן קשה שוות יותר. אין קנס על ניחוש — תמיד כדאי לענות. פטור מאנגלית מ־134.</p>
+      {Object.entries(done.byType).map(([t, v]) => <div key={t} className="bar-row"><span>{TYPE_HE[t]}</span><div className="bar"><i style={{ width: (v.ok / v.total * 100) + '%' }} /></div><b>{v.ok}/{v.total}</b></div>)}
+      <h2>סקירת תשובות</h2>
+      {exam.sections.map((s, si) => <section key={si}><h3>פרק {si + 1} — {TYPE_HE[s.type]}</h3>
+        {s.questions.map((q, qi) => <div key={qi} className="review" dir="ltr">
+          <p>{answers[si + '-' + qi] === q.answer ? '✅' : '❌'} {q.q}</p>
+          <p className="small">Correct: {q.options[q.answer]}</p>
+          <p className="small" dir="rtl">{q.explain}</p></div>)}
+      </section>)}
+      <button className="btn primary big" onClick={() => go(exam.placement ? 'plan' : 'exams')}>{exam.placement ? 'לתוכנית הלימוד שלי 🗺️' : 'לרשימת המבחנים'}</button>
+    </main>
+  );
+  return (
+    <main className="main">
+      <div className="exam-head"><b>{exam.title} • פרק {sec + 1}/6 — {TYPE_HE[section.type]}</b>
+        <span className={'timer' + (left < 60 ? ' low' : '')}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span></div>
+      <p className="small">אי אפשר לחזור לפרק קודם. שאלה בלי תשובה = טעות, אז נחש אם צריך.</p>
+      {section.passage && <article className="passage" dir="ltr">{section.passage}</article>}
+      {section.questions.map((q, qi) => (
+        <div key={qi} className="q" dir="ltr"><p><b>{qi + 1}.</b> {q.q}</p>
+          {q.options.map((o, oi) => <button key={oi} className={'opt en' + (answers[sec + '-' + qi] === oi ? ' sel' : '')}
+            onClick={() => setAnswers({ ...answers, [sec + '-' + qi]: oi })}>{String.fromCharCode(65 + oi)}. {o}</button>)}
+        </div>
+      ))}
+      <button className="btn primary big" onClick={next}>{sec < 5 ? 'לפרק הבא ←' : 'סיום מבחן'}</button>
+    </main>
+  );
+}
+
+function Plan({ progress, go, back }) {
+  if (!progress.placement) return <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תוכנית לימוד</h1>
+    <p>עוד לא עשית מבחן פתיחה. אחריו אבנה לך תוכנית לפי החולשות.</p>
+    <button className="btn primary big" onClick={() => go('exams')}>למבחן הפתיחה</button></main>;
+  const p = progress.placement;
+  const rows = Object.entries(p.byType).map(([t, v]) => ({ t, pct: Math.round(v.ok / v.total * 100) })).sort((a, b) => a.pct - b.pct);
+  const vocabPct = Math.round(progress.known.length / WORDS.length * 100);
+  return (
+    <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תוכנית הלימוד שלי</h1>
+      <p>ציון פתיחה: <b>{p.score}</b> ({levelOf(p.score)}) • יעד הבא: {p.score >= 134 ? 'פטור! 🎓' : Math.min(134, p.score + 14)}</p>
+      <h2>מהחלש לחזק</h2>
+      {rows.map(r => <div key={r.t} className="bar-row"><span>{TYPE_HE[r.t]}</span><div className="bar"><i style={{ width: r.pct + '%' }} /></div><b>{r.pct}%</b></div>)}
+      <div className="bar-row"><span>אוצר מילים</span><div className="bar"><i style={{ width: vocabPct + '%' }} /></div><b>{progress.known.length}/{WORDS.length}</b></div>
+      <ol className="steps">
+        <li>למד מילים עד {Math.min(WORDS.length, Math.max(200, progress.known.length + 100))} ידועות <button className="btn small-btn" onClick={() => go('words')}>לתרגול</button></li>
+        <li>חזק את {TYPE_HE[rows[0].t]} — הכי חלש אצלך ({rows[0].pct}%), יעד {Math.min(100, rows[0].pct + 25)}%</li>
+        <li>עשה 3 מבחנים ברמה {LEVELS[p.level]} <button className="btn small-btn" onClick={() => go('exams')}>למבחנים</button></li>
+        <li>חזור על הטעויות במילים ({progress.mistakes.length}) <button className="btn small-btn" onClick={() => go('cards')}>לכרטיסיות</button></li>
+      </ol>
+    </main>
+  );
+}
+
+function Pricing({ user, back, setMsg }) {
+  const request = plan => {
+    const reqs = load('amiram_sub_requests', []);
+    save('amiram_sub_requests', [...reqs, { email: user.email, plan, at: Date.now() }]);
+    setMsg('בקשת המנוי נשלחה למנהל. תשלום מקוון יחובר בהמשך (Grow/Paddle); בינתיים המנהל מפעיל ידנית.');
+  };
+  return (
+    <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>מנוי AMIRAM ⭐</h1>
+      <div className="price-grid">
+        <div className="price-card"><h3>חינם</h3><b>₪0</b><ul><li>מבחן פתיחה</li><li>3 מבחני דוגמה</li><li>תרגול מילים</li></ul></div>
+        <div className="price-card hot"><h3>חודשי</h3><b>₪49</b><ul><li>כל המבחנים בכל הרמות</li><li>תוכנית לימוד מלאה</li><li>חזרה על טעויות</li></ul>
+          <button className="btn orange big" onClick={() => request('monthly')}>בקש מנוי חודשי</button></div>
+        <div className="price-card"><h3>שנתי</h3><b>₪349</b><ul><li>הכול פתוח לשנה</li><li>הכי משתלם</li></ul>
+          <button className="btn primary big" onClick={() => request('yearly')}>בקש מנוי שנתי</button></div>
+      </div>
+      <p className="small">התשלום המקוון עדיין לא מחובר — לא נאספים פרטי כרטיס. הבקשה מגיעה למנהל והוא מפעיל את המנוי.</p>
+    </main>
+  );
+}
+
+function Admin({ back, setMsg }) {
+  const [users, setUsers] = useState(() => load('amiram_users', []));
+  const reqs = load('amiram_sub_requests', []);
+  const toggle = email => {
+    const next = users.map(u => u.email === email ? { ...u, subscribed: !u.subscribed } : u);
+    save('amiram_users', next); setUsers(next); setMsg('עודכן ✅');
+  };
+  return (
+    <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>פאנל מנהל 🛠️</h1>
+      <p className="small">הנתונים נשמרים במכשיר זה (localStorage) עד חיבור מסד נתונים. משתמשים: {users.length} • בקשות מנוי: {reqs.length}</p>
+      {users.map(u => <div key={u.email} className="exam-card"><b>{u.name}</b><span dir="ltr">{u.email}</span>
+        <button className="btn primary" onClick={() => toggle(u.email)}>{u.subscribed ? 'בטל מנוי' : 'הפעל מנוי'}</button></div>)}
+      {reqs.map((r, i) => <div key={i} className="exam-card"><span>בקשת {r.plan === 'monthly' ? 'חודשי' : 'שנתי'}</span><span dir="ltr">{r.email}</span></div>)}
+    </main>
+  );
+}
