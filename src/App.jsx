@@ -168,6 +168,19 @@ function Gate({ go, loginAs, onFingerprint }) {
   );
 }
 
+function PasswordField({ label, value, onChange, autoComplete }) {
+  const [show, setShow] = useState(false);
+  return (
+    <label>{label}
+      <span className="pw-wrap">
+        <input type={show ? 'text' : 'password'} required value={value} onChange={onChange} dir="ltr" autoComplete={autoComplete} />
+        <button type="button" className="eye" aria-label={show ? 'הסתר סיסמה' : 'הצג סיסמה'} title={show ? 'הסתר סיסמה' : 'הצג סיסמה'}
+          onClick={() => setShow(!show)}>{show ? '🙈' : '👁️'}</button>
+      </span>
+    </label>
+  );
+}
+
 function Login({ go, loginAs, onFingerprint }) {
   const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState('');
   const submit = async e => {
@@ -181,7 +194,7 @@ function Login({ go, loginAs, onFingerprint }) {
     <main className="main"><button type="button" className="btn ghost" onClick={() => go('gate')}>→ חזרה למסך הראשי</button><h1>התחברות</h1>
       <form onSubmit={submit} className="form">
         <label>מייל<input type="email" required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></label>
-        <label>סיסמה<input type="password" required value={pw} onChange={e => setPw(e.target.value)} /></label>
+        <PasswordField label="סיסמה" value={pw} onChange={e => setPw(e.target.value)} autoComplete="current-password" />
         {err && <p className="err">{err}</p>}
         <button className="btn primary big">התחבר</button>
       </form>
@@ -192,13 +205,14 @@ function Login({ go, loginAs, onFingerprint }) {
 }
 
 function Signup({ go, loginAs }) {
-  const [f, setF] = useState({ name: '', email: '', phone: '', pw: '' }); const [err, setErr] = useState('');
+  const [f, setF] = useState({ name: '', email: '', phone: '', pw: '', pw2: '' }); const [err, setErr] = useState('');
   const submit = async e => {
     e.preventDefault();
     const email = f.email.trim().toLowerCase();
     const users = load('amiram_users', []);
     if (users.some(x => x.email === email)) return setErr('המייל כבר רשום — התחבר');
     if (f.pw.length < 6) return setErr('סיסמה קצרה מדי (לפחות 6 תווים)');
+    if (f.pw !== f.pw2) return setErr('הסיסמאות אינן תואמות — הקלד שוב את אותה סיסמה בשני השדות');
     const u = { name: f.name.trim(), email, phone: f.phone.trim(), pw: await sha256(f.pw), subscribed: false, created: Date.now() };
     save('amiram_users', [...users, u]);
     loginAs({ email, name: u.name, subscribed: false });
@@ -210,7 +224,10 @@ function Signup({ go, loginAs }) {
         <label>שם<input required value={f.name} onChange={set('name')} /></label>
         <label>מייל<input type="email" required value={f.email} onChange={set('email')} dir="ltr" /></label>
         <label>טלפון נייד<input type="tel" value={f.phone} onChange={set('phone')} dir="ltr" placeholder="05x-xxxxxxx" /></label>
-        <label>סיסמה<input type="password" required value={f.pw} onChange={set('pw')} /></label>
+        <PasswordField label="סיסמה" value={f.pw} onChange={set('pw')} autoComplete="new-password" />
+        <PasswordField label="אימות סיסמה" value={f.pw2} onChange={set('pw2')} autoComplete="new-password" />
+        {f.pw2 && f.pw !== f.pw2 && <p className="err">הסיסמאות אינן תואמות</p>}
+        {f.pw2 && f.pw === f.pw2 && <p className="ok">הסיסמאות תואמות ✓</p>}
         {err && <p className="err">{err}</p>}
         <button className="btn primary big">הירשם והתחל</button>
       </form>
