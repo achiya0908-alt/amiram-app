@@ -178,7 +178,7 @@ function Login({ go, loginAs, onFingerprint }) {
     loginAs({ email: u.email, name: u.name, subscribed: !!u.subscribed });
   };
   return (
-    <main className="main"><h1>התחברות</h1>
+    <main className="main"><button type="button" className="btn ghost" onClick={() => go('gate')}>→ חזרה למסך הראשי</button><h1>התחברות</h1>
       <form onSubmit={submit} className="form">
         <label>מייל<input type="email" required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></label>
         <label>סיסמה<input type="password" required value={pw} onChange={e => setPw(e.target.value)} /></label>
@@ -205,7 +205,7 @@ function Signup({ go, loginAs }) {
   };
   const set = k => e => setF({ ...f, [k]: e.target.value });
   return (
-    <main className="main"><h1>הרשמה</h1>
+    <main className="main"><button type="button" className="btn ghost" onClick={() => go('gate')}>→ חזרה למסך הראשי</button><h1>הרשמה</h1>
       <form onSubmit={submit} className="form">
         <label>שם<input required value={f.name} onChange={set('name')} /></label>
         <label>מייל<input type="email" required value={f.email} onChange={set('email')} dir="ltr" /></label>
