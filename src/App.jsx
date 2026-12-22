@@ -37,8 +37,17 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [showFingerprint, setShowFingerprint] = useState(false);
   const [offerFingerprint, setOfferFingerprint] = useState(false);
+  const [tour, setTour] = useState(null); // null | step index
 
   useEffect(() => { const t = setTimeout(() => setSplash(false), 3400); return () => clearTimeout(t); }, []);
+  // First-entry guided tour (learning features only); shown once, replayable from home.
+  useEffect(() => {
+    if (!splash && user && screen === 'home' && !offerFingerprint && tour === null && !load('amiram_tour_seen', false)) {
+      const t = setTimeout(() => setTour(0), 450);
+      return () => clearTimeout(t);
+    }
+  }, [splash, user, screen, offerFingerprint, tour]);
+  const endTour = () => { save('amiram_tour_seen', true); setTour(null); };
   useEffect(() => {
     if (user) {
       setScreen('home');
@@ -104,7 +113,7 @@ export default function App() {
         <main className="main">
           <h1>שלום{user.name ? ' ' + user.name : ''} 👋</h1>
           {user.guest && <p className="warn">אתה כאורח — ההתקדמות לא נשמרת ותימחק בסגירת האפליקציה. כדי לשמור, הירשם או התחבר.</p>}
-          <div className="level-banner">
+          <div className="level-banner" data-tour="level">
             <div>
               <b>🎯 מבחן רמה</b>
               <span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב מתי שרוצים` : 'רשות בלבד — לא חובה. עשה אותו מתי שתרצה כדי לקבל תוכנית לימוד אישית.'}</span>
@@ -114,17 +123,18 @@ export default function App() {
               {progress.placement && <button className="btn ghost" onClick={() => setScreen('plan')}>🗺️ תוכנית לימוד</button>}
             </div>
           </div>
-          <div className="stats">
+          <div className="stats" data-tour="stats">
             <div><b>{progress.known.length}/{WORDS.length}</b><span>מילים ידועות</span></div>
             <div><b>{progress.attempts.length}</b><span>מבחנים</span></div>
             <div><b>{progress.placement ? progress.placement.score : '—'}</b><span>ציון רמה</span></div>
           </div>
           <div className="grid">
-            <button className="card-btn" onClick={() => setScreen('words')}>📚<span>תרגול מילים</span></button>
-            <button className="card-btn" onClick={() => setScreen('cards')}>🃏<span>כרטיסיות</span></button>
-            <button className="card-btn" onClick={() => setScreen('exams')}>📝<span>מבחנים</span></button>
-            <button className="card-btn" onClick={() => setScreen('plan')}>🗺️<span>תוכנית לימוד</span></button>
+            <button className="card-btn" data-tour="words" onClick={() => setScreen('words')}>📚<span>תרגול מילים</span></button>
+            <button className="card-btn" data-tour="cards" onClick={() => setScreen('cards')}>🃏<span>כרטיסיות</span></button>
+            <button className="card-btn" data-tour="exams" onClick={() => setScreen('exams')}>📝<span>מבחנים</span></button>
+            <button className="card-btn" data-tour="plan" onClick={() => setScreen('plan')}>🗺️<span>תוכנית לימוד</span></button>
           </div>
+          <button className="btn ghost big" onClick={() => setTour(0)}>🧭 צפה שוב בסיור הלימוד</button>
           {!fullAccess && <button className="btn orange big" onClick={() => setScreen('pricing')}>⭐ פתח את כל המבחנים במנוי</button>}
           {user.admin && <p className="ok center">👑 כניסת מנהל — כל הפיצ׳רים וכל המבחנים פתוחים חופשי</p>}
           {user.admin && <button className="btn ghost big" onClick={() => setScreen('admin')}>🛠️ פאנל מנהל</button>}
@@ -137,6 +147,78 @@ export default function App() {
       {user && screen === 'plan' && <Plan progress={progress} go={setScreen} back={() => setScreen('home')} startPlacement={startPlacement} />}
       {user && screen === 'pricing' && <Pricing user={user} back={() => setScreen('home')} setMsg={setMsg} />}
       {user && screen === 'admin' && user.admin && <Admin back={() => setScreen('home')} setMsg={setMsg} />}
+      {tour !== null && user && screen === 'home' && <GuidedTour step={tour} setStep={setTour} end={endTour} />}
+    </div>
+  );
+}
+
+// Guided first-entry tour: a friendly character explains only the learning
+// parts of the app (words, flashcards, mistakes, exams, level test, study
+// plan, scores) — never signup/subscription/settings.
+const TOUR_STEPS = [
+  { target: null, title: 'שלום! אני המדריך שלך 🦉', text: 'בוא נעשה סיבוב קצר על כלי הלימוד באפליקציה, כדי שתדע בדיוק איך להתקדם לציון 134.' },
+  { target: 'level', title: '🎯 מבחן רמה', text: 'מבחן קצר בתבנית מאל״ו שבודק את הרמה שלך. הוא רשות בלבד — עשה אותו מתי שתרצה, והוא בונה לך תוכנית לימוד אישית.' },
+  { target: 'words', title: '📚 תרגול מילים', text: 'מילה באנגלית וארבעה פירושים בעברית. בחר את הפירוש הנכון, שמע את ההגייה וראה דוגמה במשפט.' },
+  { target: 'words', title: '🔁 חזרה על טעויות', text: 'כל מילה שטעית בה נשמרת, ובתרגול המילים יש לשונית ״טעויות״ לחזרה ממוקדת עד שהיא נכנסת לראש.' },
+  { target: 'cards', title: '🃏 כרטיסיות', text: 'רואה מילה, מנסה להיזכר בפירוש ולוחץ להפיכה. סמן ״ידעתי״ או ״עוד לא יודע״ והאפליקציה עוקבת אחרי ההתקדמות.' },
+  { target: 'exams', title: '📝 מבחנים', text: 'מבחנים מלאים בתבנית מאל״ו: 6 פרקים, 23 שאלות, 39 דקות, ברמות קל, בינוני וקשה — עם הסברים בעברית לכל תשובה.' },
+  { target: 'stats', title: '🏆 ציונים והתקדמות', text: 'כאן רואים כמה מילים כבר ידועות, כמה מבחנים עשית ומה ציון הרמה שלך. הציון הוא בין 50 ל־150, ופטור מאנגלית מקבלים מ־134.' },
+  { target: 'plan', title: '🗺️ תוכנית לימוד', text: 'אחרי מבחן הרמה, התוכנית מסדרת לך מה לחזק קודם — מילים, סוגי שאלות ומבחנים — לפי החולשות שלך. בהצלחה! 🎓' },
+];
+
+function TourCharacter() {
+  return (
+    <svg className="tour-character" viewBox="0 0 120 120" role="img" aria-label="המדריך">
+      <ellipse cx="60" cy="70" rx="38" ry="42" fill="#1e7a4f" />
+      <ellipse cx="60" cy="82" rx="24" ry="28" fill="#fff3df" />
+      <circle cx="45" cy="58" r="13" fill="#fff" /><circle cx="75" cy="58" r="13" fill="#fff" />
+      <circle cx="46" cy="59" r="6" fill="#263238" /><circle cx="74" cy="59" r="6" fill="#263238" />
+      <circle cx="48" cy="57" r="2" fill="#fff" /><circle cx="76" cy="57" r="2" fill="#fff" />
+      <path d="M52 72 L68 72 L60 82 Z" fill="#f28020" />
+      <path d="M22 78 Q6 92 18 104 Q30 96 30 84 Z" fill="#f28020" />
+      <path d="M98 78 Q114 92 102 104 Q90 96 90 84 Z" fill="#f28020" />
+      <path d="M60 8 L104 26 L60 44 L16 26 Z" fill="#263238" />
+      <path d="M38 34 L38 50 Q60 60 82 50 L82 34 L60 44 Z" fill="#37474f" />
+      <path d="M104 26 L104 48" stroke="#f28020" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="104" cy="52" r="5" fill="#f28020" />
+    </svg>
+  );
+}
+
+function GuidedTour({ step, setStep, end }) {
+  const [rect, setRect] = useState(null);
+  const current = TOUR_STEPS[step];
+  const last = step === TOUR_STEPS.length - 1;
+
+  useEffect(() => {
+    if (!current.target) { setRect(null); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const el = document.querySelector(`[data-tour="${current.target}"]`);
+    if (!el) { setRect(null); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const update = () => { const r = el.getBoundingClientRect(); setRect({ top: r.top, left: r.left, width: r.width, height: r.height }); };
+    const t = setTimeout(update, 350);
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => { clearTimeout(t); window.removeEventListener('resize', update); window.removeEventListener('scroll', update, true); };
+  }, [step, current.target]);
+
+  return (
+    <div className="tour-overlay" role="dialog" aria-modal="true" aria-label="סיור מודרך">
+      {rect && <div className="tour-spotlight" style={{ top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12 }} />}
+      <div className="tour-box">
+        <TourCharacter />
+        <div className="tour-bubble">
+          <b>{current.title}</b>
+          <p>{current.text}</p>
+          <div className="tour-dots">{TOUR_STEPS.map((_, i) => <i key={i} className={i === step ? 'on' : ''} />)}</div>
+          <div className="tour-actions">
+            <button className="btn ghost" onClick={end}>דלג</button>
+            {step > 0 && <button className="btn ghost" onClick={() => setStep(step - 1)}>הקודם</button>}
+            <button className="btn primary" onClick={() => last ? end() : setStep(step + 1)}>{last ? 'מתחילים ללמוד 🎓' : 'הבא ←'}</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

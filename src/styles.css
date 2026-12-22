@@ -124,3 +124,21 @@ h3{font-size:17px;font-weight:700}
 .level-banner b{font-size:19px;display:block}
 .level-banner span{color:#8a6d4f;font-size:14px;display:block;margin-top:2px}
 .level-banner-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* Guided first-entry tour */
+.tour-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(38, 50, 56, 0.45); }
+.tour-spotlight { position: fixed; border: 3px solid #f28020; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(38, 50, 56, 0.45); pointer-events: none; transition: all .35s ease; animation: tourPulse 1.4s ease-in-out infinite; }
+@keyframes tourPulse { 0%,100% { border-color: #f28020; } 50% { border-color: #ffb066; } }
+.tour-box { position: fixed; right: 12px; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; display: flex; align-items: flex-end; gap: 10px; }
+.tour-character { width: 92px; height: 92px; flex: 0 0 auto; filter: drop-shadow(0 6px 14px rgba(0,0,0,.25)); animation: tourBob 2.2s ease-in-out infinite; }
+@keyframes tourBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.tour-bubble { position: relative; flex: 1; background: #fffdf7; border: 2px solid #f3e2c7; border-radius: 20px; padding: 16px 18px 14px; box-shadow: 0 14px 36px rgba(0,0,0,.28); }
+.tour-bubble::after { content: ''; position: absolute; bottom: 26px; right: -11px; border: 11px solid transparent; border-left-color: #fffdf7; border-right: 0; }
+.tour-bubble b { font-size: 1.12rem; color: #14532d; }
+.tour-bubble p { margin: 6px 0 10px; line-height: 1.55; color: #37474f; }
+.tour-dots { display: flex; gap: 6px; justify-content: center; margin: 4px 0 12px; }
+.tour-dots i { width: 8px; height: 8px; border-radius: 50%; background: #e3d5bd; }
+.tour-dots i.on { background: #f28020; transform: scale(1.25); }
+.tour-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.tour-actions .btn.primary { min-width: 128px; }
+@media (max-width: 420px) { .tour-character { width: 68px; height: 68px; } .tour-bubble { padding: 13px 14px 11px; } }
