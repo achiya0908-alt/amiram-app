@@ -1,7 +1,7 @@
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;background:#fff8ec;color:#3b2a1a}
 .app{max-width:640px;margin:0 auto;padding:0 16px 48px}
 .top{display:flex;justify-content:space-between;align-items:center;padding:14px 0}
-.logo{font-weight:900;font-size:26px;letter-spacing:2px;color:#1e7a4f;cursor:pointer}
+.logo{font-family:'Dancing Script',cursive;font-weight:700;font-size:34px;line-height:1;color:#1e7a4f;cursor:pointer}
 .who{color:#8a6d4f;font-size:14px}
 .top-actions{display:flex;gap:8px;align-items:center}
 .main{display:flex;flex-direction:column;gap:14px}
@@ -13,14 +13,18 @@ h1{margin:8px 0}h2{margin:16px 0 4px}
 .small-btn{padding:6px 12px;font-size:14px;background:#ffe9d2}
 .hold-bar{position:absolute;bottom:0;right:0;height:5px;background:#f07d1a;transition:width .05s}
 .splash{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(160deg,#fff8ec,#e6f4ea)}
-.bubbles{display:flex;gap:8px}
-.bubble{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;color:#fff;background:#1e7a4f;animation:drop .7s cubic-bezier(.2,1.6,.4,1) both;box-shadow:0 8px 20px rgba(30,122,79,.35)}
-.bubble:nth-child(even){background:#f07d1a}
+.script-logo{position:relative;display:flex;font-family:'Dancing Script',cursive;font-weight:700;font-size:min(26vw,120px);line-height:1.15;color:#1e7a4f;padding:0 10px 18px}
+.script-letter{display:inline-block;opacity:0;clip-path:inset(-20% 105% -20% -10%);animation:write .45s ease-out both;text-shadow:0 6px 18px rgba(30,122,79,.25)}
+.script-letter:nth-child(even){color:#f07d1a}
+@keyframes write{0%{opacity:0;clip-path:inset(-20% 105% -20% -10%);transform:translateY(8px) rotate(-4deg)}60%{opacity:1}100%{opacity:1;clip-path:inset(-20% -15% -20% -10%);transform:none}}
+.script-underline{position:absolute;left:4%;right:4%;bottom:0;width:92%;height:22px;overflow:visible}
+.script-underline path{fill:none;stroke:#f07d1a;stroke-width:5;stroke-linecap:round;stroke-dasharray:340;stroke-dashoffset:340;animation:draw-line .7s ease-out 2.15s both}
+@keyframes draw-line{to{stroke-dashoffset:0}}
 @keyframes drop{from{transform:translateY(-160px) scale(.4);opacity:0}to{transform:none;opacity:1}}
-.splash-sub{font-size:20px;color:#8a6d4f;animation:fade 1s .9s both}
+.splash-sub{font-size:20px;color:#8a6d4f;animation:fade 1s 2.5s both}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .gate{align-items:stretch;text-align:center;padding-top:8vh}
-.gate-logo{font-size:56px;font-weight:900;letter-spacing:4px;color:#1e7a4f}
+.gate-logo{font-family:'Dancing Script',cursive;font-size:84px;font-weight:700;line-height:1.1;color:#1e7a4f}
 .gate-sub{color:#8a6d4f;font-size:18px}
 .form{display:flex;flex-direction:column;gap:12px}
 .form label{display:flex;flex-direction:column;gap:6px;font-weight:700}

@@ -38,7 +38,7 @@ export default function App() {
   const [showFingerprint, setShowFingerprint] = useState(false);
   const [offerFingerprint, setOfferFingerprint] = useState(false);
 
-  useEffect(() => { const t = setTimeout(() => setSplash(false), 2400); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 3400); return () => clearTimeout(t); }, []);
   useEffect(() => {
     if (user) {
       setScreen('home');
@@ -72,7 +72,9 @@ export default function App() {
 
   if (splash) return (
     <div className="splash">
-      <div className="bubbles" dir="ltr">{[...'AMIRAM'].map((c, i) => <span key={i} className="bubble" style={{ animationDelay: (i * 0.18) + 's' }}>{c}</span>)}</div>
+      <div className="script-logo" dir="ltr" aria-label="AMIRAM">{[...'AMIRAM'].map((c, i) => <span key={i} className="script-letter" style={{ animationDelay: (0.25 + i * 0.32) + 's' }}>{c}</span>)}
+        <svg className="script-underline" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true"><path d="M6 14 C 70 4, 150 22, 220 10 S 285 8, 294 12" /></svg>
+      </div>
       <div className="splash-sub">הכנה למבחן אמיר״ם</div>
     </div>
   );
