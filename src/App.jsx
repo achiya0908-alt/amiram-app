@@ -72,7 +72,7 @@ export default function App() {
 
   if (splash) return (
     <div className="splash">
-      <div className="bubbles">{[...'AMIRAM'].map((c, i) => <span key={i} className="bubble" style={{ animationDelay: (i * 0.18) + 's' }}>{c}</span>)}</div>
+      <div className="bubbles" dir="ltr">{[...'AMIRAM'].map((c, i) => <span key={i} className="bubble" style={{ animationDelay: (i * 0.18) + 's' }}>{c}</span>)}</div>
       <div className="splash-sub">הכנה למבחן אמיר״ם</div>
     </div>
   );
@@ -80,7 +80,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <div className="logo" onClick={() => user && setScreen('home')}>AMIRAM</div>
+        <div className="logo" dir="ltr" onClick={() => user && setScreen('home')}>AMIRAM</div>
         {user ? <div className="top-actions"><span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
           : <span className="who">הכנה למבחן אמיר״ם</span>}
       </header>
@@ -136,7 +136,7 @@ function Gate({ go, loginAs, onFingerprint }) {
   };
   return (
     <main className="main gate">
-      <div className="gate-logo">AMIRAM</div>
+      <div className="gate-logo" dir="ltr">AMIRAM</div>
       <p className="gate-sub">הכנה למבחן אמיר״ם — מילים, מבחנים בתבנית מאל״ו ותוכנית לימוד אישית</p>
       <button className="btn primary big hold" onPointerDown={startHold} onPointerUp={endHold} onPointerLeave={endHold}
         onClick={() => { if (hold < 100) go('login'); }}>
