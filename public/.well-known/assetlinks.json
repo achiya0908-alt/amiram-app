@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.amiram_app.twa",
+        "sha256_cert_fingerprints": ["22:A9:7F:CE:9E:92:AC:E2:C1:7A:E4:2D:1F:24:72:FE:34:99:FC:24:86:97:29:38:8A:DD:BA:BD:A6:3B:30:1C"]
+      }
+    }]
