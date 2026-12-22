@@ -18,8 +18,14 @@ const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\
 const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 function scoreExam(level, correct, total = 23) {
-  const base = { easy: [50, 124], medium: [62, 140], hard: [74, 150] }[level] || [62, 140];
-  return Math.round(base[0] + (base[1] - base[0]) * Math.pow(correct / total, 1.15));
+  // AMIRAM scale 50-150, exemption from 134. A perfect exam always scores 150,
+  // at every level (in the real adaptive test a perfect run escalates to the
+  // hardest sections). Difficulty affects partial scores: the same number of
+  // correct answers is worth more on a harder exam (flatter curve).
+  const exponent = { easy: 1.6, medium: 1.25, hard: 1.0 }[level] || 1.25;
+  if (correct >= total) return 150;
+  if (correct <= 0) return 50;
+  return Math.min(150, Math.max(50, Math.round(50 + 100 * Math.pow(correct / total, exponent))));
 }
 function levelOf(score) {
   if (score >= 134) return 'פטור מאנגלית 🎓';
@@ -564,7 +570,7 @@ function ExamRun({ exam, progress, persist, go }) {
       <p className="nite-over" dir="ltr">Test Over</p>
       <h1>{exam.placement ? 'תוצאת מבחן הרמה' : 'תוצאת המבחן'}</h1>
       <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות • רמה {LEVELS[exam.level]}</p>
-      <p className="small">סולם 50–150: טרום־בסיסי א׳ 50–69 • טרום־בסיסי ב׳ 70–84 • בסיסי 85–99 • מתקדמים א׳ 100–119 • מתקדמים ב׳ 120–133 • פטור 134–150. הציון מושפע מרמת הקושי, ואין קנס על ניחוש.</p>
+      <p className="small">סולם 50–150: טרום־בסיסי א׳ 50–69 • טרום־בסיסי ב׳ 70–84 • בסיסי 85–99 • מתקדמים א׳ 100–119 • מתקדמים ב׳ 120–133 • פטור 134–150. מבחן מושלם (23/23) = 150 בכל רמה. בציון חלקי, אותה כמות תשובות נכונות שווה יותר במבחן קשה יותר, ואין קנס על ניחוש.</p>
       {Object.entries(done.byType).map(([t, v]) => <div key={t} className="bar-row"><span>{TYPE_HE[t]}</span><div className="bar"><i style={{ width: (v.ok / v.total * 100) + '%' }} /></div><b>{v.ok}/{v.total}</b></div>)}
       <h2>סקירת תשובות</h2>
       {sections.map((s, si) => <section key={si}><h3>פרק {si + 1} — {TYPE_HE[s.type]}</h3>
