@@ -1,1 +1,16 @@
-{"background_color":"#fff8ec","dir":"rtl","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"/icon.svg","type":"image/svg+xml"}],"lang":"he","name":"AMIRAM — הכנה למבחן","short_name":"AMIRAM","start_url":"/","theme_color":"#1e7a4f"}
+{
+  "name": "AMIRAM — הכנה למבחן",
+  "short_name": "AMIRAM",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fff8ec",
+  "theme_color": "#1e7a4f",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
