@@ -67,8 +67,14 @@ export default function App() {
     setUser(null); setScreen('gate');
     if (load('amiram_passkey', null)) setShowFingerprint(true);
   };
-  const fullAccess = user && (user.admin || user.subscribed);
+  // Admin entry unlocks everything, exactly like a subscription — no free-tier limits at all.
+  const fullAccess = !!(user && (user.admin || user.subscribed));
   const isSample = exam => EXAMS.filter(e => e.level === exam.level)[0]?.id === exam.id;
+  // Optional level test: never forced. Anyone can start it from the top button whenever they want.
+  const startPlacement = () => {
+    window.__exam = { ...EXAMS.find(e => e.level === 'medium'), placement: true, title: 'מבחן רמה' };
+    setScreen('exam');
+  };
 
   if (splash) return (
     <div className="splash">
@@ -83,7 +89,7 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="logo" dir="ltr" onClick={() => user && setScreen('home')}>AMIRAM</div>
-        {user ? <div className="top-actions"><span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
+        {user ? <div className="top-actions">{screen !== 'exam' && <button className="btn orange level-btn" onClick={startPlacement} title="מבחן רמה — רשות, לא חובה">🎯 מבחן רמה</button>}<span className="who">{user.admin ? 'מנהל' : user.guest ? 'אורח' : user.name}{fullAccess && !user.admin ? ' • מנוי' : ''}</span><button className="btn ghost" onClick={logout}>יציאה</button></div>
           : <span className="who">הכנה למבחן אמיר״ם</span>}
       </header>
       {msg && <div className="toast" onClick={() => setMsg('')}>{msg}</div>}
@@ -98,12 +104,21 @@ export default function App() {
         <main className="main">
           <h1>שלום{user.name ? ' ' + user.name : ''} 👋</h1>
           {user.guest && <p className="warn">אתה כאורח — ההתקדמות לא נשמרת ותימחק בסגירת האפליקציה. כדי לשמור, הירשם או התחבר.</p>}
+          <div className="level-banner">
+            <div>
+              <b>🎯 מבחן רמה</b>
+              <span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב מתי שרוצים` : 'רשות בלבד — לא חובה. עשה אותו מתי שתרצה כדי לקבל תוכנית לימוד אישית.'}</span>
+            </div>
+            <div className="level-banner-actions">
+              <button className="btn orange" onClick={startPlacement}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
+              {progress.placement && <button className="btn ghost" onClick={() => setScreen('plan')}>🗺️ תוכנית לימוד</button>}
+            </div>
+          </div>
           <div className="stats">
             <div><b>{progress.known.length}/{WORDS.length}</b><span>מילים ידועות</span></div>
             <div><b>{progress.attempts.length}</b><span>מבחנים</span></div>
-            <div><b>{progress.placement ? progress.placement.score : '—'}</b><span>ציון פתיחה</span></div>
+            <div><b>{progress.placement ? progress.placement.score : '—'}</b><span>ציון רמה</span></div>
           </div>
-          {!progress.placement && <button className="btn primary big" onClick={() => setScreen('exams')}>🎯 התחל מבחן פתיחה לבדיקת רמה</button>}
           <div className="grid">
             <button className="card-btn" onClick={() => setScreen('words')}>📚<span>תרגול מילים</span></button>
             <button className="card-btn" onClick={() => setScreen('cards')}>🃏<span>כרטיסיות</span></button>
@@ -111,14 +126,15 @@ export default function App() {
             <button className="card-btn" onClick={() => setScreen('plan')}>🗺️<span>תוכנית לימוד</span></button>
           </div>
           {!fullAccess && <button className="btn orange big" onClick={() => setScreen('pricing')}>⭐ פתח את כל המבחנים במנוי</button>}
+          {user.admin && <p className="ok center">👑 כניסת מנהל — כל הפיצ׳רים וכל המבחנים פתוחים חופשי</p>}
           {user.admin && <button className="btn ghost big" onClick={() => setScreen('admin')}>🛠️ פאנל מנהל</button>}
         </main>
       )}
       {user && screen === 'words' && <Words progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
       {user && screen === 'cards' && <Cards progress={progress} persist={persistProgress} back={() => setScreen('home')} />}
-      {user && screen === 'exams' && <ExamList fullAccess={fullAccess} isSample={isSample} progress={progress} go={setScreen} start={e => { window.__exam = e; setScreen('exam'); }} />}
+      {user && screen === 'exams' && <ExamList fullAccess={fullAccess} isAdmin={!!user.admin} isSample={isSample} progress={progress} go={setScreen} start={e => { window.__exam = e; setScreen('exam'); }} startPlacement={startPlacement} />}
       {user && screen === 'exam' && <ExamRun exam={window.__exam} progress={progress} persist={persistProgress} go={setScreen} />}
-      {user && screen === 'plan' && <Plan progress={progress} go={setScreen} back={() => setScreen('home')} />}
+      {user && screen === 'plan' && <Plan progress={progress} go={setScreen} back={() => setScreen('home')} startPlacement={startPlacement} />}
       {user && screen === 'pricing' && <Pricing user={user} back={() => setScreen('home')} setMsg={setMsg} />}
       {user && screen === 'admin' && user.admin && <Admin back={() => setScreen('home')} setMsg={setMsg} />}
     </div>
@@ -349,12 +365,13 @@ function Cards({ progress, persist, back }) {
   );
 }
 
-function ExamList({ fullAccess, isSample, progress, go, start }) {
+function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPlacement }) {
   return (
     <main className="main"><button className="btn ghost" onClick={() => go('home')}>→ חזרה</button><h1>מבחנים בתבנית מאל״ו</h1>
-      <p className="small">6 פרקים • 23 שאלות • 39 דקות • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). חינם: מבחן פתיחה + מבחן דוגמה בכל רמה.</p>
-      {!progress.placement && <div className="exam-card highlight"><b>🎯 מבחן פתיחה</b><span>בדיקת רמה + תוכנית לימוד אישית</span>
-        <button className="btn primary" onClick={() => start({ ...EXAMS.find(e => e.level === 'medium'), placement: true, title: 'מבחן פתיחה' })}>התחל</button></div>}
+      <p className="small">6 פרקים • 23 שאלות • 39 דקות • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). {isAdmin ? 'מנהל: כל המבחנים פתוחים חופשי 👑' : fullAccess ? 'מנוי: כל המבחנים פתוחים.' : 'חינם: מבחן רמה + מבחן דוגמה בכל רמה.'}</p>
+      <div className="exam-card highlight"><b>🎯 מבחן רמה</b><span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב` : 'רשות בלבד — בדיקת רמה + תוכנית לימוד אישית'}</span>
+        <button className="btn orange" onClick={startPlacement}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
+        {progress.placement && <button className="btn ghost" onClick={() => go('plan')}>🗺️ תוכנית לימוד</button>}</div>
       {['easy', 'medium', 'hard'].map(level => (
         <section key={level}><h2>רמה {LEVELS[level]}</h2>
           {EXAMS.filter(e => e.level === level).map(e => {
@@ -362,7 +379,7 @@ function ExamList({ fullAccess, isSample, progress, go, start }) {
             const att = progress.attempts.filter(a => a.examId === e.id);
             return <div key={e.id} className="exam-card">
               <b>{locked ? '🔒 ' : ''}{e.title}</b>
-              <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : 'למנויים'}</span>
+              <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : fullAccess ? 'פתוח לך ✓' : 'למנויים'}</span>
               {locked ? <button className="btn orange" onClick={() => go('pricing')}>פתח במנוי</button>
                 : <button className="btn primary" onClick={() => start(e)}>התחל מבחן</button>}
             </div>;
@@ -397,7 +414,7 @@ function ExamRun({ exam, progress, persist, go }) {
   };
   const next = () => { if (sec < exam.sections.length - 1) setSec(sec + 1); else finish(); };
   if (done) return (
-    <main className="main center"><h1>{exam.placement ? 'תוצאת מבחן הפתיחה' : 'תוצאת המבחן'}</h1>
+    <main className="main center"><h1>{exam.placement ? 'תוצאת מבחן הרמה' : 'תוצאת המבחן'}</h1>
       <div className="score">{done.score}</div><p>{levelOf(done.score)} • {done.correct}/23 נכונות • רמה {LEVELS[exam.level]}</p>
       <p className="small">הציון מושפע מרמת הקושי: אותן תשובות נכונות במבחן קשה שוות יותר. אין קנס על ניחוש — תמיד כדאי לענות. פטור מאנגלית מ־134.</p>
       {Object.entries(done.byType).map(([t, v]) => <div key={t} className="bar-row"><span>{TYPE_HE[t]}</span><div className="bar"><i style={{ width: (v.ok / v.total * 100) + '%' }} /></div><b>{v.ok}/{v.total}</b></div>)}
@@ -428,16 +445,17 @@ function ExamRun({ exam, progress, persist, go }) {
   );
 }
 
-function Plan({ progress, go, back }) {
+function Plan({ progress, go, back, startPlacement }) {
   if (!progress.placement) return <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תוכנית לימוד</h1>
-    <p>עוד לא עשית מבחן פתיחה. אחריו אבנה לך תוכנית לפי החולשות.</p>
-    <button className="btn primary big" onClick={() => go('exams')}>למבחן הפתיחה</button></main>;
+    <p>עוד לא עשית מבחן רמה — הוא רשות בלבד, לא חובה. אם תעשה אותו, אבנה לך תוכנית לפי החולשות. בינתיים אפשר לתרגל מילים ומבחנים כרגיל.</p>
+    <button className="btn orange big" onClick={startPlacement}>🎯 עשה מבחן רמה</button>
+    <button className="btn ghost big" onClick={back}>חזרה למסך הראשי</button></main>;
   const p = progress.placement;
   const rows = Object.entries(p.byType).map(([t, v]) => ({ t, pct: Math.round(v.ok / v.total * 100) })).sort((a, b) => a.pct - b.pct);
   const vocabPct = Math.round(progress.known.length / WORDS.length * 100);
   return (
     <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>תוכנית הלימוד שלי</h1>
-      <p>ציון פתיחה: <b>{p.score}</b> ({levelOf(p.score)}) • יעד הבא: {p.score >= 134 ? 'פטור! 🎓' : Math.min(134, p.score + 14)}</p>
+      <p>ציון רמה: <b>{p.score}</b> ({levelOf(p.score)}) • יעד הבא: {p.score >= 134 ? 'פטור! 🎓' : Math.min(134, p.score + 14)}</p>
       <h2>מהחלש לחזק</h2>
       {rows.map(r => <div key={r.t} className="bar-row"><span>{TYPE_HE[r.t]}</span><div className="bar"><i style={{ width: r.pct + '%' }} /></div><b>{r.pct}%</b></div>)}
       <div className="bar-row"><span>אוצר מילים</span><div className="bar"><i style={{ width: vocabPct + '%' }} /></div><b>{progress.known.length}/{WORDS.length}</b></div>
@@ -447,6 +465,7 @@ function Plan({ progress, go, back }) {
         <li>עשה 3 מבחנים ברמה {LEVELS[p.level]} <button className="btn small-btn" onClick={() => go('exams')}>למבחנים</button></li>
         <li>חזור על הטעויות במילים ({progress.mistakes.length}) <button className="btn small-btn" onClick={() => go('cards')}>לכרטיסיות</button></li>
       </ol>
+      <button className="btn ghost big" onClick={startPlacement}>🎯 עשה מבחן רמה שוב</button>
     </main>
   );
 }
@@ -460,7 +479,7 @@ function Pricing({ user, back, setMsg }) {
   return (
     <main className="main"><button className="btn ghost" onClick={back}>→ חזרה</button><h1>מנוי AMIRAM ⭐</h1>
       <div className="price-grid">
-        <div className="price-card"><h3>חינם</h3><b>₪0</b><ul><li>מבחן פתיחה</li><li>3 מבחני דוגמה</li><li>תרגול מילים</li></ul></div>
+        <div className="price-card"><h3>חינם</h3><b>₪0</b><ul><li>מבחן רמה</li><li>3 מבחני דוגמה</li><li>תרגול מילים</li></ul></div>
         <div className="price-card hot"><h3>חודשי</h3><b>₪49</b><ul><li>כל המבחנים בכל הרמות</li><li>תוכנית לימוד מלאה</li><li>חזרה על טעויות</li></ul>
           <button className="btn orange big" onClick={() => request('monthly')}>בקש מנוי חודשי</button></div>
         <div className="price-card"><h3>שנתי</h3><b>₪349</b><ul><li>הכול פתוח לשנה</li><li>הכי משתלם</li></ul>
