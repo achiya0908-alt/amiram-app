@@ -217,3 +217,6 @@ h3{font-size:17px;font-weight:700}
 .transcript summary{cursor:pointer;font-weight:700;color:#1e7a4f}
 .nite-night .listen-context{color:#b0bec5}
 @media(max-width:420px){.listen-choice{grid-template-columns:1fr}.listen-illustration{font-size:64px}}
+.more-exams{width:100%;margin:2px 0 14px;border:2px dashed #b9d8c4;background:#f4faf5;color:#1e7a4f;font-weight:700}
+.more-exams:active{background:#e6f4ea}
+.locked-teaser{opacity:.92;border-style:dashed}

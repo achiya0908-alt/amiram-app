@@ -506,9 +506,11 @@ function Cards({ progress, persist, back }) {
 function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPlacement }) {
   const [listening, setListening] = useState(() => load('amiram_listening_choice', false));
   const choose = v => { setListening(v); save('amiram_listening_choice', v); };
+  // Subscribers see the first 6 exams of each level; "עוד מבחנים" reveals 6 more.
+  const [shown, setShown] = useState({ easy: 6, medium: 6, hard: 6 });
   return (
     <main className="main"><button className="btn ghost" onClick={() => go('home')}>→ חזרה</button><h1>מבחנים בתבנית מאל״ו</h1>
-      <p className="small">{listening ? '8 פרקים • 23 שאלות ליבה + 9 שאלות שמיעה • 50 דקות' : '6 פרקים • 23 שאלות • 39 דקות'} • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). {isAdmin ? 'מנהל: כל המבחנים פתוחים חופשי 👑' : fullAccess ? 'מנוי: כל המבחנים פתוחים.' : 'חינם: מבחן רמה + מבחן דוגמה בכל רמה.'}</p>
+      <p className="small">{listening ? '8 פרקים • 23 שאלות ליבה + 9 שאלות שמיעה • 50 דקות' : '6 פרקים • 23 שאלות • 39 דקות'} • ציון 50–150 (מושפע מרמת הקושי, פטור מ־134). {isAdmin ? `מנהל: כל ${EXAMS.length} המבחנים פתוחים חופשי 👑` : fullAccess ? `מנוי: כל ${EXAMS.length} המבחנים פתוחים — לחץ ״עוד מבחנים״ בכל רמה.` : 'חינם: מבחן רמה + מבחן דוגמה בכל רמה (3 מבחנים). במנוי נפתחים כל המבחנים.'}</p>
       <div className="listen-choice" role="group" aria-label="בחירת שמיעה">
         <button type="button" className={'listen-opt' + (!listening ? ' on' : '')} aria-pressed={!listening} onClick={() => choose(false)}>
           <b>🔇 בלי שמיעה</b><span>המבחן הרגיל: 6 פרקים, 39 דקות</span>
@@ -521,20 +523,42 @@ function ExamList({ fullAccess, isAdmin, isSample, progress, go, start, startPla
       <div className="exam-card highlight"><b>🎯 מבחן רמה</b><span>{progress.placement ? `הציון שלך: ${progress.placement.score} • אפשר לעשות שוב` : 'רשות בלבד — בדיקת רמה + תוכנית לימוד אישית'}</span>
         <button className="btn orange" onClick={() => startPlacement(listening)}>{progress.placement ? 'עשה שוב' : 'התחל'}</button>
         {progress.placement && <button className="btn ghost" onClick={() => go('plan')}>🗺️ תוכנית לימוד</button>}</div>
-      {['easy', 'medium', 'hard'].map(level => (
-        <section key={level}><h2>רמה {LEVELS[level]}</h2>
-          {EXAMS.filter(e => e.level === level).map(e => {
-            const locked = !fullAccess && !isSample(e);
+      {['easy', 'medium', 'hard'].map(level => {
+        const all = EXAMS.filter(e => e.level === level);
+        // Free users see only the one sample exam of each level (3 in total);
+        // subscribers/admin reveal the rest gradually with "עוד מבחנים".
+        const visible = fullAccess ? all.slice(0, shown[level]) : all.filter(isSample);
+        const hiddenCount = all.length - visible.length;
+        return (
+        <section key={level}><h2>רמה {LEVELS[level]} <span className="small">({all.length} מבחנים)</span></h2>
+          {visible.map(e => {
             const att = progress.attempts.filter(a => a.examId === e.id);
             return <div key={e.id} className="exam-card">
-              <b>{locked ? '🔒 ' : ''}{e.title}</b>
-              <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : fullAccess ? 'פתוח לך ✓' : 'למנויים'}</span>
-              {locked ? <button className="btn orange" onClick={() => go('pricing')}>פתח במנוי</button>
-                : <button className="btn primary" onClick={() => start(e, listening)}>התחל מבחן{listening ? ' 🎧' : ''}</button>}
+              <b>{e.title}</b>
+              <span>{att.length ? `ניסיונות: ${att.length} • אחרון: ${att[att.length - 1].score} • שיא: ${Math.max(...att.map(a => a.score))}` : isSample(e) ? 'מבחן דוגמה חינם' : 'פתוח לך ✓'}</span>
+              <button className="btn primary" onClick={() => start(e, listening)}>התחל מבחן{listening ? ' 🎧' : ''}</button>
             </div>;
           })}
+          {fullAccess && hiddenCount > 0 && (
+            <button className="btn ghost big more-exams" onClick={() => setShown(s => ({ ...s, [level]: s[level] + 6 }))}>
+              ⬇ עוד מבחנים ברמה {LEVELS[level]} (נשארו {hiddenCount})
+            </button>
+          )}
+          {fullAccess && hiddenCount === 0 && all.length > 6 && (
+            <button className="btn ghost big more-exams" onClick={() => setShown(s => ({ ...s, [level]: 6 }))}>
+              ⬆ הצג פחות
+            </button>
+          )}
+          {!fullAccess && hiddenCount > 0 && (
+            <div className="exam-card locked-teaser">
+              <b>🔒 עוד {hiddenCount} מבחנים ברמה {LEVELS[level]}</b>
+              <span>פתוחים למנויים</span>
+              <button className="btn orange" onClick={() => go('pricing')}>פתח במנוי ⭐</button>
+            </div>
+          )}
         </section>
-      ))}
+        );
+      })}
     </main>
   );
 }

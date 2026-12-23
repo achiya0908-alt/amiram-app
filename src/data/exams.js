@@ -1,4 +1,8 @@
-export const EXAMS = [
+import { BANK_EASY } from './bank-easy.js';
+import { BANK_MEDIUM } from './bank-medium.js';
+import { BANK_HARD } from './bank-hard.js';
+
+const BASE_EXAMS = [
 {id:"easy-1",level:"easy",title:"מבחן קל 1",sections:[
 {type:"sc",minutes:4,questions:[
 {q:"She was very ___ after the long walk, so she sat down to rest.",options:["tired","hungry for books","loud","careful"],answer:0,explain:"tired = עייפה, מתאים למנוחה אחרי הליכה."},
@@ -280,3 +284,55 @@ export const EXAMS = [
 {q:"He speaks English, let alone French.",options:["He speaks both languages fluently","He does not speak English, and certainly not French","French is his first language","He speaks French but not English"],answer:1,explain:"let alone = שלא לדבר על צרפתית."}]}
 ]}
 ];
+
+// --- Generated exams -------------------------------------------------------
+// Each level has a large original question bank (bank-*.js). Exams 4..20 of
+// every level are assembled deterministically (seeded shuffle) from the bank,
+// so exam "easy-7" is always the same exam — attempts/scores stay meaningful —
+// while every exam is a different combination with no repeats inside it.
+const BANKS = { easy: BANK_EASY, medium: BANK_MEDIUM, hard: BANK_HARD };
+const LEVEL_HE = { easy: 'קל', medium: 'בינוני', hard: 'קשה' };
+export const EXAMS_PER_LEVEL = 20;
+
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function pickSeeded(pool, count, rand) {
+  const idx = pool.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [idx[i], idx[j]] = [idx[j], idx[i]];
+  }
+  return idx.slice(0, count).map(i => pool[i]);
+}
+function generatedExam(level, n) {
+  const bank = BANKS[level];
+  const seedBase = { easy: 1103515245, medium: 22695477, hard: 1566083941 }[level];
+  const rand = mulberry32(seedBase + n * 2654435761);
+  const sc = pickSeeded(bank.sc, 12, rand);
+  const restate = pickSeeded(bank.restate, 6, rand);
+  const rc = bank.rc[(n - 4) % bank.rc.length];
+  return {
+    id: `${level}-${n}`, level, title: `מבחן ${LEVEL_HE[level]} ${n}`,
+    sections: [
+      { type: 'sc', minutes: 4, questions: sc.slice(0, 4) },
+      { type: 'sc', minutes: 4, questions: sc.slice(4, 8) },
+      { type: 'rc', minutes: 15, passage: rc.passage, questions: rc.questions },
+      { type: 'sc', minutes: 4, questions: sc.slice(8, 12) },
+      { type: 'restate', minutes: 6, questions: restate.slice(0, 3) },
+      { type: 'restate', minutes: 6, questions: restate.slice(3, 6) },
+    ],
+  };
+}
+const GENERATED_EXAMS = ['easy', 'medium', 'hard'].flatMap(level => {
+  const baseCount = BASE_EXAMS.filter(e => e.level === level).length;
+  return Array.from({ length: EXAMS_PER_LEVEL - baseCount }, (_, i) => generatedExam(level, baseCount + i + 1));
+});
+
+export const EXAMS = [...BASE_EXAMS, ...GENERATED_EXAMS]
+  .sort((a, b) => a.level.localeCompare(b.level) || parseInt(a.id.split('-')[1]) - parseInt(b.id.split('-')[1]));
