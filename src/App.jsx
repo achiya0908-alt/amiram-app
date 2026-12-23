@@ -15,6 +15,37 @@ async function sha256(s) {
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const shuffle = a => [...a].sort(() => Math.random() - 0.5);
+// Phone TTS often cuts off one very long utterance mid-clip, so long texts
+// are queued sentence by sentence (each chunk well under ~15 seconds).
+function speechChunks(text) {
+  const parts = String(text).match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [String(text)];
+  const chunks = [];
+  for (const p of parts) {
+    const s = p.trim();
+    if (!s) continue;
+    if (s.length <= 180) { chunks.push(s); continue; }
+    let rest = s;
+    while (rest.length > 180) {
+      let cut = rest.lastIndexOf(', ', 180);
+      if (cut < 80) cut = rest.lastIndexOf(' ', 180);
+      if (cut < 80) cut = 180;
+      chunks.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.length ? chunks : [String(text)];
+}
+function speakText(text, { rate = 1 } = {}) {
+  try {
+    speechSynthesis.cancel();
+    for (const chunk of speechChunks(text)) {
+      const u = new SpeechSynthesisUtterance(chunk);
+      u.lang = 'en-US'; u.rate = rate;
+      speechSynthesis.speak(u);
+    }
+  } catch {}
+}
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
@@ -566,7 +597,7 @@ function ExamRun({ exam, progress, persist, go }) {
     // eslint-disable-next-line
   }, [phase, sec]);
 
-  const speak = text => { try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+  const speak = text => speakText(text);
   useEffect(() => () => { try { speechSynthesis.cancel(); } catch {} }, []);
   const totalQuestions = sections.reduce((n, s) => n + s.questions.length, 0);
   const totalMinutes = sections.reduce((n, s) => n + s.minutes, 0);
@@ -724,7 +755,11 @@ function ListeningPanel({ clip, clipIndex, totalClips, hideQs, setHideQs }) {
     stopTimer();
     timerRef.current = setInterval(() => setElapsed(e => Math.min(estSeconds, e + 0.25)), 250);
   };
-  useEffect(() => () => { stopTimer(); try { speechSynthesis.cancel(); } catch {} }, []);
+  useEffect(() => {
+    // Voices load asynchronously on Android; warm the list up before Play.
+    try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {}
+    return () => { stopTimer(); try { speechSynthesis.cancel(); } catch {} };
+  }, []);
   const beep = () => {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -741,12 +776,16 @@ function ListeningPanel({ clip, clipIndex, totalClips, hideQs, setHideQs }) {
       const female = voices.find(v => /female|zira|samantha|google us english/i.test(v.name)) || voices[0];
       const male = voices.find(v => /male|david|daniel|alex/i.test(v.name) && v !== female) || voices.find(v => v !== female) || female;
       setElapsed(0); setState('playing'); startTimer();
-      clip.lines.forEach(([speaker, text], i) => {
+      // Queue sentence-sized chunks: one 60-90s utterance gets cut off
+      // mid-clip by phone TTS, short queued chunks play through.
+      const chunks = clip.lines.flatMap(([speaker, text]) =>
+        speechChunks(text).map(chunk => [speaker, chunk]));
+      chunks.forEach(([speaker, text], i) => {
         const u = new SpeechSynthesisUtterance(text);
         u.lang = 'en-US'; u.rate = 0.95;
         u.voice = speaker ? male : female;
         u.pitch = speaker ? 0.85 : 1.1;
-        if (i === clip.lines.length - 1) u.onend = () => {
+        if (i === chunks.length - 1) u.onend = () => {
           stopTimer(); setElapsed(estSeconds); setState('done');
           if (clip.continuation) beep();
         };
