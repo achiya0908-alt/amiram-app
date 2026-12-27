@@ -87,13 +87,80 @@ const isListeningType = t => t === 'listen' || t === 'listenCont';
 
 export default function App() {
   const [splash, setSplash] = useState(true);
-  const [screen, setScreen] = useState('gate'); // gate|login|signup|home|words|cards|exams|exam|results|plan|pricing|admin
+  const [screen, setScreenRaw] = useState(() => load('amiram_session', null) ? 'home' : 'gate'); // gate|login|signup|home|words|cards|exams|exam|results|plan|pricing|admin
   const [user, setUser] = useState(() => load('amiram_session', null)); // {email,name,guest,admin,subscribed}
   const [progress, setProgress] = useState({ known: [], mistakes: [], attempts: [], placement: null });
   const [msg, setMsg] = useState('');
   const [showFingerprint, setShowFingerprint] = useState(false);
   const [offerFingerprint, setOfferFingerprint] = useState(false);
   const [tour, setTour] = useState(null); // null | step index
+  const [pendingExit, setPendingExit] = useState(null); // {target, viaPop} — leaving a running exam needs confirmation
+
+  // Phone back button: every screen is a real history entry, so Android back
+  // (in the TWA/APK and in the browser) returns to the previous in-app screen
+  // instead of closing the app. Only back from the root screen exits.
+  const screenRef = useRef(screen);
+  const userRef = useRef(user);
+  const stackRef = useRef([screen]); // mirrors the history entries we pushed
+  const allowExamExitRef = useRef(false);
+  useEffect(() => { screenRef.current = screen; }, [screen]);
+  useEffect(() => { userRef.current = user; }, [user]);
+
+  const setScreen = (next, { replace = false } = {}) => {
+    const cur = screenRef.current;
+    if (next === cur && !replace) return;
+    // Leaving a running exam (back button, logo, any navigation) must not
+    // silently throw away the answers — ask first.
+    if (cur === 'exam' && next !== 'exam' && window.__examPhase === 'run' && !allowExamExitRef.current) {
+      setPendingExit({ target: next, viaPop: false });
+      return;
+    }
+    if (replace) {
+      allowExamExitRef.current = false;
+      stackRef.current[stackRef.current.length - 1] = next;
+      try { history.replaceState({ amiram: next }, ''); } catch {}
+      screenRef.current = next; setScreenRaw(next);
+      return;
+    }
+    // Navigating "back" to the previous screen pops the history entry
+    // instead of pushing a duplicate, so phone-back stays in sync.
+    if (stackRef.current[stackRef.current.length - 2] === next) {
+      history.back(); // popstate applies the change (and consumes allowExamExit)
+      return;
+    }
+    allowExamExitRef.current = false;
+    stackRef.current.push(next);
+    try { history.pushState({ amiram: next }, ''); } catch {}
+    screenRef.current = next; setScreenRaw(next);
+  };
+
+  useEffect(() => {
+    try { history.replaceState({ amiram: screenRef.current }, ''); } catch {}
+    const onPop = e => {
+      const target = e.state?.amiram;
+      if (!target) return;
+      const cur = screenRef.current;
+      if (cur === 'exam' && target !== 'exam' && window.__examPhase === 'run' && !allowExamExitRef.current) {
+        // Restore the exam entry we just popped and ask before leaving.
+        try { history.pushState({ amiram: 'exam' }, ''); } catch {}
+        setPendingExit({ target, viaPop: true });
+        return;
+      }
+      allowExamExitRef.current = false;
+      const i = stackRef.current.lastIndexOf(target);
+      stackRef.current = i >= 0 ? stackRef.current.slice(0, i + 1) : [target];
+      // Entries from before login/logout no longer match the auth state:
+      // keep traversing back (toward exiting) instead of showing a blank screen.
+      const authScreen = ['gate', 'login', 'signup'].includes(target);
+      if ((userRef.current && authScreen) || (!userRef.current && !authScreen)) {
+        history.back();
+        return;
+      }
+      screenRef.current = target; setScreenRaw(target);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   useEffect(() => { const t = setTimeout(() => setSplash(false), 3400); return () => clearTimeout(t); }, []);
   // First-entry guided tour (learning features only); shown once, replayable from home.
@@ -106,7 +173,6 @@ export default function App() {
   const endTour = () => { save('amiram_tour_seen', true); setTour(null); };
   useEffect(() => {
     if (user) {
-      setScreen('home');
       setProgress(user.guest ? (JSON.parse(sessionStorage.getItem('amiram_guest_progress') || 'null') || progress) : load('amiram_progress_' + user.email, { known: [], mistakes: [], attempts: [], placement: null }));
     } else if (load('amiram_passkey', null)) {
       setShowFingerprint(true);
@@ -121,15 +187,15 @@ export default function App() {
     else save('amiram_progress_' + user.email, p);
   };
   const loginAs = u => {
-    setUser(u);
+    setUser(u); userRef.current = u;
     if (!u.guest) save('amiram_session', u);
     setProgress(u.guest ? { known: [], mistakes: [], attempts: [], placement: null } : load('amiram_progress_' + u.email, { known: [], mistakes: [], attempts: [], placement: null }));
-    setScreen('home'); setShowFingerprint(false);
+    setScreen('home', { replace: true }); setShowFingerprint(false);
     if (!u.guest && !u.admin && window.PublicKeyCredential && !load('amiram_passkey', null)) setOfferFingerprint(true);
   };
   const logout = () => {
     localStorage.removeItem('amiram_session'); sessionStorage.removeItem('amiram_guest_progress');
-    setUser(null); setScreen('gate');
+    setUser(null); userRef.current = null; setScreen('gate', { replace: true });
     if (load('amiram_passkey', null)) setShowFingerprint(true);
   };
   // Admin entry unlocks everything, exactly like a subscription — no free-tier limits at all.
@@ -204,6 +270,20 @@ export default function App() {
       {user && screen === 'pricing' && <Pricing user={user} back={() => setScreen('home')} setMsg={setMsg} />}
       {user && screen === 'admin' && user.admin && <Admin back={() => setScreen('home')} setMsg={setMsg} />}
       {tour !== null && user && screen === 'home' && <GuidedTour step={tour} setStep={setTour} end={endTour} />}
+      {pendingExit && (
+        <div className="modal"><div className="modal-box">
+          <h2>לצאת מהמבחן?</h2>
+          <p>המבחן עדיין פעיל — היציאה תמחק את התשובות שענית עד עכשיו.</p>
+          <button className="btn primary big" onClick={() => setPendingExit(null)}>להישאר במבחן</button>
+          <button className="btn ghost big" onClick={() => {
+            const { target, viaPop } = pendingExit;
+            setPendingExit(null);
+            allowExamExitRef.current = true;
+            if (viaPop) history.back();
+            else setScreen(target);
+          }}>כן, לצאת מהמבחן</button>
+        </div></div>
+      )}
     </div>
   );
 }
@@ -580,6 +660,11 @@ function ExamRun({ exam, progress, persist, go }) {
   const [confirmNext, setConfirmNext] = useState(false);
   const stateRef = useRef({});
   stateRef.current = { sec, answers, phase };
+  // Lets the app shell warn before the phone back button leaves a running exam.
+  useEffect(() => {
+    window.__examPhase = phase;
+    return () => { window.__examPhase = null; };
+  }, [phase]);
   const section = sections[sec];
   const q = section.questions[qi];
   const key = sec + '-' + qi;
